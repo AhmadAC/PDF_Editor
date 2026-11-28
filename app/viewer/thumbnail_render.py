@@ -1,4 +1,3 @@
-
 # app/viewer/thumbnail_render.py
 """Document synchronization, selective edit invalidation, visible range calculation, and worker orchestration for ThumbnailPanel."""
 
@@ -37,6 +36,7 @@ class ThumbnailRenderMixin:
         _inflight: set[int]
         _anchor: int
         _epoch: int
+        _syncing_page: bool
         _thumb_scale: float
         _model: Any
         _delegate: Any
@@ -172,6 +172,8 @@ class ThumbnailRenderMixin:
                 vp.update()
 
     def _on_selection_current_changed(self, current: QModelIndex, previous: QModelIndex) -> None:
+        if getattr(self, "_syncing_page", False):
+            return
         if current.isValid():
             row = current.row()
             self._anchor = row

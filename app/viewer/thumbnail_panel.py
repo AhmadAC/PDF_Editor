@@ -51,6 +51,7 @@ class ThumbnailPanel(ThumbnailMenuMixin, ThumbnailLayoutMixin, ThumbnailRenderMi
         self._inflight: set[int] = set()
         self._anchor = 0
         self._epoch = 0
+        self._syncing_page = False
         self._menu_style: _ScrollableMenuStyle | None = None
 
         if ThumbnailPanel._thumb_scale_pref is None:

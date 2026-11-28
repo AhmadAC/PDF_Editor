@@ -27,6 +27,7 @@ class ThumbnailLayoutMixin:
         _thumb_scale: float
         _anchor: int
         _inflight: set[int]
+        _syncing_page: bool
         action_requested: Any
 
         def width(self) -> int: ...
@@ -143,26 +144,30 @@ class ThumbnailLayoutMixin:
         """Select the specified list of page indices in the thumbnail view and scroll into view."""
         if not self._view or not self._model or self._model.rowCount() <= 0:
             return
-        selection = QItemSelection()
-        for p in pages:
-            if 0 <= p < self._model.rowCount():
-                idx = self._model.index(p)
-                selection.select(idx, idx)
-        sm = self._view.selectionModel()
-        if sm is not None:
-            sm.select(
-                selection, QItemSelectionModel.SelectionFlag.ClearAndSelect
-            )
-        if pages:
-            first_p = min(pages)
-            self._delegate.set_current_page(first_p)
-            self._anchor = first_p
-            idx = self._model.index(first_p)
-            self._view.setCurrentIndex(idx)
-            self._view.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
-        vp = self._view.viewport()
-        if vp is not None:
-            vp.update()
+        self._syncing_page = True
+        try:
+            selection = QItemSelection()
+            for p in pages:
+                if 0 <= p < self._model.rowCount():
+                    idx = self._model.index(p)
+                    selection.select(idx, idx)
+            sm = self._view.selectionModel()
+            if sm is not None:
+                sm.select(
+                    selection, QItemSelectionModel.SelectionFlag.ClearAndSelect
+                )
+            if pages:
+                first_p = min(pages)
+                self._delegate.set_current_page(first_p)
+                self._anchor = first_p
+                idx = self._model.index(first_p)
+                self._view.setCurrentIndex(idx)
+                self._view.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
+            vp = self._view.viewport()
+            if vp is not None:
+                vp.update()
+        finally:
+            self._syncing_page = False
 
     def set_current_page(
         self,
@@ -174,16 +179,23 @@ class ThumbnailLayoutMixin:
         self._anchor = page_idx
         old = self._delegate.set_current_page(page_idx, viewport_rect)
         idx = self._model.index(page_idx)
-        if len(self._view.selectedIndexes()) <= 1:
-            self._view.setCurrentIndex(idx)
-        self._view.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
+        page_changed = (old != page_idx)
+        if page_changed or self._view.currentIndex() != idx:
+            self._syncing_page = True
+            try:
+                if len(self._view.selectedIndexes()) <= 1:
+                    self._view.setCurrentIndex(idx)
+                self._view.scrollTo(idx, QAbstractItemView.ScrollHint.EnsureVisible)
+            finally:
+                self._syncing_page = False
         vp = self._view.viewport()
         if vp is not None:
             if old >= 0 and old != page_idx:
                 old_rect = self._view.visualRect(self._model.index(old))
                 vp.update(old_rect)
             vp.update(self._view.visualRect(idx))
-        self._render_visible()
+        if page_changed or not self._model.has_pixmap(page_idx):
+            self._render_visible()
 
     def update_theme(self, dark: bool) -> None:
         self._delegate.set_dark(dark)

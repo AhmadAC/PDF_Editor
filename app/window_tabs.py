@@ -1,14 +1,12 @@
-
 # app/window_tabs.py
 """PDF_Editor – Tab management, clean side-by-side split screen without header offsets, unsaved edit checks, and multi-viewer window mixin."""
 
 from __future__ import annotations
 
-from ctypes import cast
 import os
 import shutil
 import sys
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import (
     QByteArray,
