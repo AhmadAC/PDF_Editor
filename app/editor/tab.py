@@ -184,6 +184,7 @@ class TabEditar(TabNavMixin, TabDocumentMixin, TabActionsMixin, QWidget):
         setup_editor_ui(self)
 
         self._canvas.rect_selected.connect(self._on_rect)
+        self._canvas.text_highlight_selected.connect(self._on_text_highlight_selected)
         self._canvas.point_clicked.connect(self._on_point)
         self._canvas.stroke_finished.connect(self._on_stroke)
         self._canvas.note_deleted.connect(self._on_note_deleted)
@@ -350,5 +351,4 @@ class TabEditar(TabNavMixin, TabDocumentMixin, TabActionsMixin, QWidget):
         if hasattr(self, "_cleanup_editor_temp_files"):
             self._cleanup_editor_temp_files()
         super().closeEvent(event)
-
 

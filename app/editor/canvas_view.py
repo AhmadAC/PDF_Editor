@@ -1,3 +1,4 @@
+
 # app/editor/canvas_view.py
 """Document lifecycle, multi-threaded render scheduling, zoom, and coordinate mapping for PdfEditCanvas."""
 
@@ -65,6 +66,8 @@ class CanvasViewMixin(_Base):
         _moving_overlay: bool
         _overlay_mgr: Any
         _inline_mgr: Any
+        _cached_page_lines: dict[int, list[dict]]
+        _hi_sel_rects: dict[int, list[fitz.Rect]]
 
         zoom_changed: Any
 
@@ -136,6 +139,8 @@ class CanvasViewMixin(_Base):
         self._page_offsets.clear()
         self._page_pixmaps.clear()
         self._page_prev_pixmaps.clear()
+        self._cached_page_lines.clear()
+        self._hi_sel_rects.clear()
         self._pending_anchor = initial_anchor
         self._pending_pixmaps = list(initial_pixmaps) if initial_pixmaps is not None else None
         self.cancel_signature_placement()
@@ -248,6 +253,108 @@ class CanvasViewMixin(_Base):
                 return i
         return max(0, len(self._page_offsets) - 1)
 
+    def get_page_lines(self, page_idx: int) -> list[dict]:
+        """Return cached visual reading lines with character bounding boxes for page_idx."""
+        if not self._doc or not (0 <= page_idx < self._doc.page_count):
+            return []
+        if page_idx in self._cached_page_lines:
+            return self._cached_page_lines[page_idx]
+        from app.viewer.canvas_worker import extract_page_lines
+        page = self._doc[page_idx]
+        lines = extract_page_lines(page, page.rect.x0, page.rect.y0)
+        self._cached_page_lines[page_idx] = lines
+        return lines
+
+    def compute_text_highlight_rects(self, start_pos: QPoint, end_pos: QPoint) -> dict[int, list[fitz.Rect]]:
+        """Compute per-page, per-line highlight rectangles following text between two screen points."""
+        if not self._doc or not self._page_offsets:
+            return {}
+        from app.viewer.canvas_selection_engine import find_char_at
+
+        z = self._zoom or 1.0
+        p1_page, lx1, ly1 = self._page_and_local(start_pos.x(), start_pos.y())
+        p2_page, lx2, ly2 = self._page_and_local(end_pos.x(), end_pos.y())
+        p1_x, p1_y = lx1 / z, ly1 / z
+        p2_x, p2_y = lx2 / z, ly2 / z
+
+        lines1 = self.get_page_lines(p1_page)
+        lines2 = self.get_page_lines(p2_page)
+
+        l1, c1 = find_char_at(lines1, p1_x, p1_y)
+        l2, c2 = find_char_at(lines2, p2_x, p2_y)
+
+        if l1 < 0 and l2 < 0:
+            return {}
+        if l1 < 0:
+            l1, c1 = 0, 0
+        if l2 < 0:
+            l2 = max(0, len(lines2) - 1)
+            c2 = len(lines2[l2]["chars"]) if lines2 else 0
+
+        if (p1_page, l1, c1) > (p2_page, l2, c2):
+            p_start, l_start, c_start = p2_page, l2, c2
+            p_end, l_end, c_end = p1_page, l1, c1
+        else:
+            p_start, l_start, c_start = p1_page, l1, c1
+            p_end, l_end, c_end = p2_page, l2, c2
+
+        # Support sub-character horizontal drag on a single line
+        if p_start == p_end and l_start == l_end and c_start == c_end and lines1:
+            if 0 <= l_start < len(lines1) and abs(end_pos.x() - start_pos.x()) >= 2:
+                ln = lines1[l_start]
+                chars = ln.get("chars", [])
+                mid_px = (p1_x + p2_x) / 2.0
+                mid_py = (p1_y + p2_y) / 2.0
+                if ln["y0"] - 4.0 <= mid_py <= ln["y1"] + 4.0:
+                    for ci, ch in enumerate(chars):
+                        if ch[0] - 1.0 <= mid_px <= ch[2] + 1.0:
+                            c_start = ci
+                            c_end = ci + 1
+                            break
+
+        result: dict[int, list[fitz.Rect]] = {}
+        for pi in range(p_start, p_end + 1):
+            lines = self.get_page_lines(pi)
+            if not lines:
+                continue
+            pl_start = l_start if pi == p_start else 0
+            pl_end = l_end if pi == p_end else len(lines) - 1
+            if pl_start > pl_end or pl_start >= len(lines):
+                continue
+
+            page_rects: list[fitz.Rect] = []
+            for li in range(pl_start, min(pl_end + 1, len(lines))):
+                line = lines[li]
+                chars = line.get("chars", [])
+                if not chars:
+                    continue
+                sc = c_start if (pi == p_start and li == pl_start) else 0
+                ec = c_end if (pi == p_end and li == pl_end) else len(chars)
+                sc = max(0, min(sc, len(chars)))
+                ec = max(0, min(ec, len(chars)))
+                if sc >= ec:
+                    continue
+                selected_chars = chars[sc:ec]
+                while selected_chars and selected_chars[0][4].isspace():
+                    selected_chars = selected_chars[1:]
+                while selected_chars and selected_chars[-1][4].isspace():
+                    selected_chars = selected_chars[:-1]
+                if not selected_chars:
+                    continue
+                r = fitz.Rect(
+                    selected_chars[0][0],
+                    line["y0"],
+                    selected_chars[-1][2],
+                    line["y1"],
+                )
+                if not r.is_empty:
+                    page_rects.append(r)
+
+            if page_rects:
+                result[pi] = page_rects
+
+        return result
+
     def get_span_at(self, page_idx: int, pdf_pt: fitz.Point, max_dist: float = 8.0):
         if not self._doc or not (0 <= page_idx < self._doc.page_count):
             return None
@@ -293,6 +400,8 @@ class CanvasViewMixin(_Base):
         self._page_pixmaps.clear()
         self._page_prev_pixmaps.clear()
         self._page_offsets.clear()
+        self._cached_page_lines.clear()
+        self._hi_sel_rects.clear()
         self._overlays = []
         self._open_note = None
         clear_overlay_pixmap_cache()
@@ -570,17 +679,20 @@ class CanvasViewMixin(_Base):
     def _to_pdf(self, page_idx, sx, sy):
         return fitz.Point(sx / self._zoom, sy / self._zoom)
 
-    def _rect_to_pdf(self, page_idx, local_rect):
-        z = self._zoom
-        r = fitz.Rect(
-            local_rect.left() / z,
-            local_rect.top() / z,
-            local_rect.right() / z,
-            local_rect.bottom() / z,
-        )
+    def _rect_to_pdf(self, page_idx, local_rect, min_pt: float = 1.0):
+        z = self._zoom or 1.0
+        x0 = local_rect.x() / z
+        y0 = local_rect.y() / z
+        x1 = (local_rect.x() + local_rect.width()) / z
+        y1 = (local_rect.y() + local_rect.height()) / z
+        r = fitz.Rect(x0, y0, x1, y1).normalize()
         if self._doc and 0 <= page_idx < self._doc.page_count:
-            page_rect = self._doc[page_idx].rect
-            r = r & page_rect
-            if r.is_empty or r.width < 1 or r.height < 1:
+            pr = self._doc[page_idx].rect
+            page_bounds = fitz.Rect(0.0, 0.0, pr.width, pr.height)
+            r = r & page_bounds
+            if r.is_empty:
+                return None
+            if min_pt > 0.0 and (r.width < min_pt or r.height < min_pt):
                 return None
         return r
+

@@ -80,6 +80,7 @@ __all__ = [
 
 class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin):
     rect_selected                 = Signal(int, object)        # (page_idx, fitz.Rect)
+    text_highlight_selected       = Signal(object)             # (dict[int, list[fitz.Rect]])
     point_clicked                 = Signal(int, object)        # (page_idx, fitz.Point)
     stroke_finished               = Signal(int, object)        # (page_idx, list[fitz.Point])
     note_deleted                  = Signal(dict)
@@ -128,6 +129,7 @@ class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasView
         self._render_signals = _EditRenderSignals()
         self._render_signals.page_ready.connect(self._on_page_ready)
         self._drag_start  = None
+        self._drag_end    = None
         self._drag_rect   = None
         self._overlays    = []
         self._select_mode = False
@@ -137,7 +139,10 @@ class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasView
         self._redact_mode = False
         self._note_mode   = False
         self._highlight_mode = False
+        self._highlight_text_mode = False
         self._highlight_color = (1.0, 1.0, 0.0)
+        self._hi_sel_rects: dict[int, list[fitz.Rect]] = {}
+        self._cached_page_lines: dict[int, list[dict]] = {}
         self._draw_color  = (1.0, 0.0, 0.0)
         self._draw_width  = 2
         self._current_stroke = None
@@ -271,4 +276,5 @@ class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasView
 
     def contextMenuEvent(self, e):
         self._event_handler.handle_context_menu(e)
+
 

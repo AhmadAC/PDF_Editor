@@ -1,5 +1,4 @@
 
-
 # app/editor/apply_edits.py
 """PDF_Editor – Two-phase edit-application dispatcher supporting multi-line & multi-color text runs, grouped objects, z-order, opacity, rotation, flip, and batched surgical image/drawing removal."""
 
@@ -654,8 +653,15 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
             target_rects = [fitz.Rect(r) for r in rects] if rects else ([fitz.Rect(e["rect"])] if "rect" in e else [])
             fill_alpha = max(0.05, min(1.0, 0.45 * op))
             for r_item in target_rects:
+                vis_r = fitz.Rect(
+                    pg.rect.x0 + r_item.x0,
+                    pg.rect.y0 + r_item.y0,
+                    pg.rect.x0 + r_item.x1,
+                    pg.rect.y0 + r_item.y1,
+                )
+                draw_r = (vis_r * pg.derotation_matrix).normalize()
                 shape = pg.new_shape()
-                shape.draw_rect(r_item)
+                shape.draw_rect(draw_r)
                 shape.finish(
                     color=None,
                     fill=col,
@@ -706,4 +712,3 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
         except Exception:
             _log.exception("subset_fonts after text edit failed")
     return result
-

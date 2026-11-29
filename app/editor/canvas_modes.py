@@ -1,3 +1,4 @@
+
 # app/editor/canvas_modes.py
 """Edit mode toggles, brush settings, and stamp placement states for PdfEditCanvas."""
 
@@ -30,7 +31,9 @@ class CanvasModesMixin(_Base):
         _redact_mode: bool
         _note_mode: bool
         _highlight_mode: bool
+        _highlight_text_mode: bool
         _highlight_color: tuple
+        _hi_sel_rects: dict
         _draw_mode: bool
         _draw_color: tuple
         _draw_width: int
@@ -89,7 +92,10 @@ class CanvasModesMixin(_Base):
         cursor_shape: Qt.CursorShape = Qt.CursorShape.CrossCursor,
     ):
         self._highlight_mode = active
+        self._highlight_text_mode = bool(active and cursor_shape == Qt.CursorShape.IBeamCursor)
         self._highlight_color = color
+        if not active:
+            self._hi_sel_rects = {}
         if active:
             self._draw_mode = False
             self._text_mode = False
@@ -112,6 +118,8 @@ class CanvasModesMixin(_Base):
         if active:
             self._draw_mode = False
             self._highlight_mode = False
+            self._highlight_text_mode = False
+            self._hi_sel_rects = {}
             self._select_mode = False
             self.setCursor(Qt.CursorShape.IBeamCursor)
         elif (
@@ -143,6 +151,8 @@ class CanvasModesMixin(_Base):
             self._draw_width = max(1, int(width))
         if active:
             self._highlight_mode = False
+            self._highlight_text_mode = False
+            self._hi_sel_rects = {}
             self._text_mode = False
             self._select_mode = False
             self._selected_overlay_idx = -1
@@ -188,3 +198,5 @@ class CanvasModesMixin(_Base):
         self._active_sel_handle = self.HANDLE_NONE
         self._active_sel_moving = False
         self.update()
+
+

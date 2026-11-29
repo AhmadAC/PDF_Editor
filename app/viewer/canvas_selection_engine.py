@@ -1,3 +1,4 @@
+
 # app/viewer/canvas_selection_engine.py
 """PDF_Editor – Character-level text selection engine and line extraction."""
 from __future__ import annotations
@@ -30,6 +31,63 @@ def is_cjk(ch: str) -> bool:
         0x30A0 <= cp <= 0x30FF or
         0xAC00 <= cp <= 0xD7AF
     )
+
+
+def find_char_in_line(chars: list[tuple[float, float, float, float, str]], px: float) -> int:
+    """Find the character boundary index in a line for coordinate px."""
+    if not chars:
+        return 0
+    if px <= chars[0][0]:
+        return 0
+    if px >= chars[-1][2]:
+        return len(chars)
+
+    for ci, c in enumerate(chars):
+        mid_x = (c[0] + c[2]) / 2.0
+        if px < mid_x:
+            return ci
+    return len(chars)
+
+
+def find_char_at(lines: list[dict], px: float, py: float) -> tuple[int, int]:
+    """Find the (line_idx, char_idx) boundary closest to page coordinates (px, py)."""
+    if not lines:
+        return (-1, -1)
+
+    matching_lines = [
+        (li, ln)
+        for li, ln in enumerate(lines)
+        if ln["y0"] - 3.0 <= py <= ln["y1"] + 3.0
+    ]
+
+    if matching_lines:
+        def _line_score(item: tuple[int, dict]) -> tuple[int, float, float]:
+            _li, ln = item
+            bx0, _, bx1, _ = ln["bbox"]
+            h_dist = 0.0 if bx0 <= px <= bx1 else min(abs(px - bx0), abs(px - bx1))
+            mid_y = (ln["y0"] + ln["y1"]) / 2.0
+            return (0 if h_dist == 0.0 else 1, abs(py - mid_y), h_dist)
+
+        best_li, best_ln = min(matching_lines, key=_line_score)
+        return (best_li, find_char_in_line(best_ln["chars"], px))
+
+    if py < lines[0]["y0"] - 3.0:
+        return (0, 0)
+
+    if py > lines[-1]["y1"] + 3.0:
+        return (len(lines) - 1, len(lines[-1]["chars"]))
+
+    best_li = 0
+    best_dist = float("inf")
+    for li, ln in enumerate(lines):
+        mid_y = (ln["y0"] + ln["y1"]) / 2.0
+        d = abs(py - mid_y)
+        if d < best_dist:
+            best_dist = d
+            best_li = li
+
+    chosen_ln = lines[best_li]
+    return (best_li, find_char_in_line(chosen_ln["chars"], px))
 
 
 class CanvasSelectionEngine:
@@ -133,63 +191,11 @@ class CanvasSelectionEngine:
             set_status(f"Selected all text across {page_count} page(s) ({char_count:,} characters) - copied to clipboard")
 
     def find_char_at(self, lines: list[dict], px: float, py: float) -> tuple[int, int]:
-        """Find the (line_idx, char_idx) boundary closest to page coordinates (px, py)."""
-        if not lines:
-            return (-1, -1)
-
-        matching_lines = []
-        for li, ln in enumerate(lines):
-            if ln["y0"] - 3.0 <= py <= ln["y1"] + 3.0:
-                matching_lines.append((li, ln))
-
-        if matching_lines:
-            best_li, best_ln = matching_lines[0]
-            best_dist = float("inf")
-            for li, ln in matching_lines:
-                bx0, _, bx1, _ = ln["bbox"]
-                if bx0 <= px <= bx1:
-                    best_li, best_ln = li, ln
-                    break
-                d = min(abs(px - bx0), abs(px - bx1))
-                if d < best_dist:
-                    best_dist = d
-                    best_li, best_ln = li, ln
-            return (best_li, self.find_char_in_line(best_ln["chars"], px))
-
-        if py < lines[0]["y0"]:
-            return (0, 0 if px <= lines[0]["bbox"][0] else self.find_char_in_line(lines[0]["chars"], px))
-
-        if py > lines[-1]["y1"]:
-            last_line = lines[-1]
-            return (len(lines) - 1, len(last_line["chars"]) if px >= last_line["bbox"][2] else self.find_char_in_line(last_line["chars"], px))
-
-        best_li = 0
-        best_dist = float("inf")
-        for li, ln in enumerate(lines):
-            mid_y = (ln["y0"] + ln["y1"]) / 2.0
-            d = abs(py - mid_y)
-            if d < best_dist:
-                best_dist = d
-                best_li = li
-
-        chosen_ln = lines[best_li]
-        return (best_li, self.find_char_in_line(chosen_ln["chars"], px))
+        return find_char_at(lines, px, py)
 
     @staticmethod
     def find_char_in_line(chars: list[tuple[float, float, float, float, str]], px: float) -> int:
-        """Find the character boundary index in a line for coordinate px."""
-        if not chars:
-            return 0
-        if px <= chars[0][0]:
-            return 0
-        if px >= chars[-1][2]:
-            return len(chars)
-
-        for ci, c in enumerate(chars):
-            mid_x = (c[0] + c[2]) / 2.0
-            if px < mid_x:
-                return ci
-        return len(chars)
+        return find_char_in_line(chars, px)
 
     def select_char_range(
         self,
@@ -307,6 +313,19 @@ class CanvasSelectionEngine:
             l2 = max(0, len(lines2) - 1)
             c2 = len(lines2[l2]["chars"]) if lines2 else 0
 
+        if p1_page == p2_page and l1 == l2 and c1 == c2 and abs(end.x() - start.x()) >= 2:
+            if 0 <= l1 < len(lines1):
+                ln = lines1[l1]
+                chars = ln.get("chars", [])
+                mid_px = (p1_x + p2_x) / 2.0
+                mid_py = (p1_y + p2_y) / 2.0
+                if ln["y0"] - 4.0 <= mid_py <= ln["y1"] + 4.0:
+                    for ci, ch in enumerate(chars):
+                        if ch[0] - 1.0 <= mid_px <= ch[2] + 1.0:
+                            c1 = ci
+                            c2 = ci + 1
+                            break
+
         self.select_char_range(p1_page, l1, c1, p2_page, l2, c2)
 
     def select_word_at(self, page_idx: int, pos: QPoint) -> bool:
@@ -328,6 +347,9 @@ class CanvasSelectionEngine:
             chars = line.get("chars", [])
             if chars:
                 c_idx = max(0, min(char_idx, len(chars) - 1))
+                if chars[c_idx][4].isspace() and c_idx > 0 and not chars[c_idx - 1][4].isspace():
+                    if px <= chars[c_idx - 1][2] + 1.5:
+                        c_idx -= 1
                 if not chars[c_idx][4].isspace():
                     sc = c_idx
                     while sc > 0 and not chars[sc - 1][4].isspace():
@@ -342,3 +364,5 @@ class CanvasSelectionEngine:
                     c.update()
                     return True
         return False
+
+

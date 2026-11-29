@@ -1,4 +1,3 @@
-
 # app/editor/canvas_painter1.py
 """Canvas painter: renders pages, overlays, multi-line & multi-color text runs, drop shadows, outlines, cloud boxes, grouped pictures, vector drawings, opacity, rotation, flips, check/cross stamps, text, notes, and strokes."""
 
@@ -434,8 +433,13 @@ def _paint_overlay_body(
         if rects:
             if not skip_body_for_z_back:
                 for r_item in rects:
-                    qr = QRect(int(r_item.x0*z), yo+int(r_item.y0*z), max(1,int(r_item.width*z)), max(1,int(r_item.height*z)))
-                    p.fillRect(qr, col)
+                    qrf = QRectF(
+                        r_item.x0 * z,
+                        yo + r_item.y0 * z,
+                        max(1.0, r_item.width * z),
+                        max(1.0, r_item.height * z),
+                    )
+                    p.fillRect(qrf, col)
             if is_selected:
                 ur = overlay_pdf_rect(e, zoom=z)
                 if ur:
@@ -443,10 +447,16 @@ def _paint_overlay_body(
                     _draw_selection_box(p, uqr, handle_size=8, draw_handles=False, is_locked=is_locked)
         elif "rect" in e:
             r = e["rect"]
-            qr = QRect(int(r.x0*z), yo+int(r.y0*z), max(1,int(r.width*z)), max(1,int(r.height*z)))
+            qrf = QRectF(
+                r.x0 * z,
+                yo + r.y0 * z,
+                max(1.0, r.width * z),
+                max(1.0, r.height * z),
+            )
             if not skip_body_for_z_back:
-                p.fillRect(qr, col)
+                p.fillRect(qrf, col)
             if is_selected:
+                qr = QRect(int(r.x0*z), yo+int(r.y0*z), max(1,int(r.width*z)), max(1,int(r.height*z)))
                 _draw_selection_box(p, qr, handle_size=8, draw_handles=True, is_locked=is_locked)
 
     elif etype == "text":
@@ -823,18 +833,42 @@ class CanvasPainter:
                 path.lineTo(pts[-1][0], pts[-1][1])
             p.drawPath(path)
 
-        # 6. Drag selection rectangle
-        if canvas._drag_rect:
+        # 6. Drag selection / highlight preview
+        if getattr(canvas, "_highlight_mode", False) and (canvas._drag_start is not None or canvas._drag_rect is not None):
+            hi_c = getattr(canvas, "_highlight_color", (1.0, 1.0, 0.0))
+            col_border = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 230)
+            col_fill = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 110)
+
+            hi_sel_rects = getattr(canvas, "_hi_sel_rects", None)
+            if getattr(canvas, "_highlight_text_mode", False) and hi_sel_rects:
+                for pg_idx, rect_list in hi_sel_rects.items():
+                    if 0 <= pg_idx < len(canvas._page_offsets):
+                        pg_yo = canvas._page_offsets[pg_idx][0]
+                        for r_item in rect_list:
+                            qrf = QRectF(
+                                r_item.x0 * z,
+                                pg_yo + r_item.y0 * z,
+                                max(1.0, r_item.width * z),
+                                max(1.0, r_item.height * z),
+                            )
+                            p.fillRect(qrf, col_fill)
+            elif getattr(canvas, "_drag_start", None) is not None and getattr(canvas, "_drag_end", None) is not None:
+                drag_rf = QRectF(QPointF(canvas._drag_start), QPointF(canvas._drag_end)).normalized()
+                if drag_rf.width() < 1.0:
+                    drag_rf.setWidth(1.0)
+                if drag_rf.height() < 1.0:
+                    drag_rf.setHeight(1.0)
+                p.setPen(QPen(col_border, 1.5, Qt.PenStyle.SolidLine))
+                p.setBrush(col_fill)
+                p.drawRect(drag_rf)
+            elif canvas._drag_rect:
+                p.setPen(QPen(col_border, 1.5, Qt.PenStyle.SolidLine))
+                p.setBrush(col_fill)
+                p.drawRect(canvas._drag_rect)
+        elif canvas._drag_rect:
             if canvas._select_mode:
                 p.setPen(QPen(QColor("#3B82F6"), 2, Qt.PenStyle.SolidLine))
                 p.setBrush(QColor(59, 130, 246, 50))
-                p.drawRect(canvas._drag_rect)
-            elif getattr(canvas, "_highlight_mode", False):
-                hi_c = getattr(canvas, "_highlight_color", (1.0, 1.0, 0.0))
-                col_border = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 230)
-                col_fill = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 90)
-                p.setPen(QPen(col_border, 1.5, Qt.PenStyle.SolidLine))
-                p.setBrush(col_fill)
                 p.drawRect(canvas._drag_rect)
             else:
                 p.setPen(QPen(QColor("#EF4444"), 2, Qt.PenStyle.DashLine))

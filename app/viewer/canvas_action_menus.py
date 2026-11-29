@@ -1,3 +1,4 @@
+
 # app/viewer/canvas_action_menus.py
 """PDF_Editor – Context menus, note interaction, comment deletion, and rich highlight/color tools with SVG icons."""
 from __future__ import annotations
@@ -218,6 +219,7 @@ class CanvasActionMenuBuilder:
 
         z = c._zoom or 1.0
         page_rects: dict[int, list[fitz.Rect]] = {}
+        first_view_p: int | None = None
         for sr in c._sel_rects:
             p_idx = c.page_at_y(sr.center().y())
             if 0 <= p_idx < len(c._entries):
@@ -226,11 +228,14 @@ class CanvasActionMenuBuilder:
                 pdf_r = fitz.Rect(
                     (sr.x() - x_off) / z,
                     (sr.y() - entry.y_off) / z,
-                    (sr.right() - x_off) / z,
-                    (sr.bottom() - entry.y_off) / z,
+                    (sr.x() + sr.width() - x_off) / z,
+                    (sr.y() + sr.height() - entry.y_off) / z,
                 )
-                if not pdf_r.is_empty and pdf_r.width > 0.5 and pdf_r.height > 0.5:
-                    page_rects.setdefault(p_idx, []).append(pdf_r)
+                if not pdf_r.is_empty and pdf_r.width > 0.0 and pdf_r.height > 0.0:
+                    src_idx = getattr(entry, "src_page", p_idx)
+                    page_rects.setdefault(src_idx, []).append(pdf_r)
+                    if first_view_p is None or p_idx < first_view_p:
+                        first_view_p = p_idx
 
         if not page_rects:
             return
@@ -240,14 +245,21 @@ class CanvasActionMenuBuilder:
             if c._password and doc.needs_pass:
                 doc.authenticate(c._password)
 
-            first_p = min(page_rects.keys())
+            first_p = first_view_p if first_view_p is not None else min(page_rects.keys())
             col = tuple(float(x) for x in color_tuple[:3]) if isinstance(color_tuple, (list, tuple)) and len(color_tuple) >= 3 else (1.0, 1.0, 0.0)
-            for p_idx, r_list in page_rects.items():
-                if 0 <= p_idx < doc.page_count:
-                    page = doc[p_idx]
+            for src_idx, r_list in page_rects.items():
+                if 0 <= src_idx < doc.page_count:
+                    page = doc[src_idx]
                     for r in r_list:
+                        vis_r = fitz.Rect(
+                            page.rect.x0 + r.x0,
+                            page.rect.y0 + r.y0,
+                            page.rect.x0 + r.x1,
+                            page.rect.y0 + r.y1,
+                        )
+                        draw_r = (vis_r * page.derotation_matrix).normalize()
                         shape = page.new_shape()
-                        shape.draw_rect(r)
+                        shape.draw_rect(draw_r)
                         shape.finish(color=None, fill=col, fill_opacity=0.45, stroke_opacity=0.0)
                         shape.commit(overlay=True)
 
@@ -545,3 +557,5 @@ class CanvasActionMenuBuilder:
         act_sig.triggered.connect(lambda _=False: c.start_add_signature_flow(pos))
 
         menu.exec(e.globalPos())
+
+

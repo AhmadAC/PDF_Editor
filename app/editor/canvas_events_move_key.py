@@ -1,5 +1,4 @@
 
-
 # app/editor/canvas_events_move_key.py
 """Mouse move, hover cursor, marquee selection geometry, and keyboard handlers for PdfEditCanvas."""
 
@@ -89,6 +88,7 @@ class CanvasMoveKeyMixin:
         if is_add_text:
             c.setCursor(Qt.CursorShape.IBeamCursor)
             if c._drag_start and (e.buttons() & Qt.MouseButton.LeftButton):
+                c._drag_end = pos
                 c._drag_rect = QRect(c._drag_start, pos).normalized()
                 c.update()
             return
@@ -216,6 +216,9 @@ class CanvasMoveKeyMixin:
             return
 
         if c._drag_start and (e.buttons() & Qt.MouseButton.LeftButton):
+            c._drag_end = pos
+            if getattr(c, "_highlight_text_mode", False):
+                c._hi_sel_rects = c.compute_text_highlight_rects(c._drag_start, pos)
             c._drag_rect = QRect(c._drag_start, pos).normalized()
             c.update()
 
@@ -310,5 +313,4 @@ class CanvasMoveKeyMixin:
                     c.scale_selected_overlay(0.90)
                     e.accept()
                     return
-
 

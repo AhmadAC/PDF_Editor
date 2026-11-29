@@ -1,3 +1,5 @@
+
+
 # app/editor/tab_actions_selection.py
 """Selection editing, mouse point hits, stroke events, and text/highlight extraction for TabEditar."""
 
@@ -243,18 +245,24 @@ class TabSelectionActionsMixin(_Base):
         if not doc or not (0 <= page_idx < doc.page_count):
             return
         page = doc[page_idx]
-        words = page.get_text("words", clip=pdf_rect)
+        rot_mat = page.rotation_matrix
+        rx0, ry0 = page.rect.x0, page.rect.y0
+        words = page.get_text("words")
         line_rects = []
         if words:
             lines_dict = {}
             for w in words:
-                key = (w[5], w[6])
-                lines_dict.setdefault(key, []).append(w)
-            for line_words in lines_dict.values():
-                lx0 = min(w[0] for w in line_words)
-                ly0 = min(w[1] for w in line_words)
-                lx1 = max(w[2] for w in line_words)
-                ly1 = max(w[3] for w in line_words)
+                wr = (fitz.Rect(w[0], w[1], w[2], w[3]) * rot_mat).normalize()
+                vis_wr = fitz.Rect(wr.x0 - rx0, wr.y0 - ry0, wr.x1 - rx0, wr.y1 - ry0)
+                inter = vis_wr & pdf_rect
+                if not inter.is_empty and inter.width > 0.5 and inter.height > 0.5:
+                    key = (w[5], w[6])
+                    lines_dict.setdefault(key, []).append(vis_wr)
+            for rect_list in lines_dict.values():
+                lx0 = min(r.x0 for r in rect_list)
+                ly0 = min(r.y0 for r in rect_list)
+                lx1 = max(r.x1 for r in rect_list)
+                ly1 = max(r.y1 for r in rect_list)
                 line_rects.append(fitz.Rect(lx0, ly0, lx1, ly1))
         hi_color = getattr(self._canvas, "_highlight_color", None)
         if hi_color is None:
@@ -269,6 +277,32 @@ class TabSelectionActionsMixin(_Base):
         if hasattr(self, "_sync_thumbnails"):
             self._sync_thumbnails({page_idx})
         self._status("Highlight added to selection")
+
+    def _on_text_highlight_selected(self, rects_by_page: dict):
+        hi_color = getattr(self._canvas, "_highlight_color", None)
+        if hi_color is None:
+            hi_color = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
+        affected_pages: set[int] = set()
+        for page_idx, rect_list in sorted(rects_by_page.items()):
+            if not rect_list:
+                continue
+            union_r = fitz.Rect(rect_list[0])
+            for r in rect_list[1:]:
+                union_r |= r
+            self._add({
+                "type": "highlight",
+                "page": page_idx,
+                "rect": union_r,
+                "rects": rect_list,
+                "color": hi_color,
+            })
+            affected_pages.add(page_idx)
+        if affected_pages:
+            self._page_idx = min(affected_pages)
+            self._update_nav()
+            if hasattr(self, "_sync_thumbnails"):
+                self._sync_thumbnails(affected_pages)
+            self._status("Highlight added (Ctrl+Z to undo)")
 
     def _on_rect(self, page_idx: int, pdf_rect):
         self._page_idx = page_idx
@@ -285,17 +319,23 @@ class TabSelectionActionsMixin(_Base):
                 line_rects = []
                 if doc and 0 <= page_idx < doc.page_count:
                     page = doc[page_idx]
-                    words = page.get_text("words", clip=pdf_rect)
+                    rot_mat = page.rotation_matrix
+                    rx0, ry0 = page.rect.x0, page.rect.y0
+                    words = page.get_text("words")
                     if words:
                         lines_dict = {}
                         for w in words:
-                            key = (w[5], w[6])
-                            lines_dict.setdefault(key, []).append(w)
-                        for line_words in lines_dict.values():
-                            lx0 = min(w[0] for w in line_words)
-                            ly0 = min(w[1] for w in line_words)
-                            lx1 = max(w[2] for w in line_words)
-                            ly1 = max(w[3] for w in line_words)
+                            wr = (fitz.Rect(w[0], w[1], w[2], w[3]) * rot_mat).normalize()
+                            vis_wr = fitz.Rect(wr.x0 - rx0, wr.y0 - ry0, wr.x1 - rx0, wr.y1 - ry0)
+                            inter = vis_wr & pdf_rect
+                            if not inter.is_empty and inter.width > 0.5 and inter.height > 0.5:
+                                key = (w[5], w[6])
+                                lines_dict.setdefault(key, []).append(vis_wr)
+                        for rect_list in lines_dict.values():
+                            lx0 = min(r.x0 for r in rect_list)
+                            ly0 = min(r.y0 for r in rect_list)
+                            lx1 = max(r.x1 for r in rect_list)
+                            ly1 = max(r.y1 for r in rect_list)
                             line_rects.append(fitz.Rect(lx0, ly0, lx1, ly1))
                 self._add({
                     "type": "highlight",
@@ -509,18 +549,50 @@ class TabSelectionActionsMixin(_Base):
             if hasattr(self, "_sync_thumbnails"):
                 self._sync_thumbnails({self._page_idx})
         elif mode == _MODE_HIGHLIGHT:
+            hi_col = getattr(self._canvas, "_highlight_color", None)
+            if hi_col is None:
+                hi_col = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
+            lines = self._canvas.get_page_lines(page_idx)
+            if lines:
+                from app.viewer.canvas_selection_engine import find_char_at
+                li, ci = find_char_at(lines, pdf_pt.x, pdf_pt.y)
+                if 0 <= li < len(lines):
+                    ln = lines[li]
+                    chars = ln.get("chars", [])
+                    if chars and ln["y0"] - 4.0 <= pdf_pt.y <= ln["y1"] + 4.0 and ln["bbox"][0] - 4.0 <= pdf_pt.x <= ln["bbox"][2] + 4.0:
+                        c_idx = max(0, min(ci, len(chars) - 1))
+                        if chars[c_idx][4].isspace() and c_idx > 0 and not chars[c_idx - 1][4].isspace():
+                            if pdf_pt.x <= chars[c_idx - 1][2] + 1.5:
+                                c_idx -= 1
+                        if not chars[c_idx][4].isspace():
+                            sc = c_idx
+                            while sc > 0 and not chars[sc - 1][4].isspace():
+                                sc -= 1
+                            ec = c_idx + 1
+                            while ec < len(chars) and not chars[ec][4].isspace():
+                                ec += 1
+                            word_r = fitz.Rect(chars[sc][0], ln["y0"], chars[ec - 1][2], ln["y1"])
+                            self._add({
+                                "type": "highlight",
+                                "page": page_idx,
+                                "rect": word_r,
+                                "color": hi_col,
+                            })
+                            if hasattr(self, "_sync_thumbnails"):
+                                self._sync_thumbnails({page_idx})
+                            self._status("Word highlighted")
+                            return
+
             hit = self._canvas.get_span_at(page_idx, pdf_pt, max_dist=8.0)
             if hit:
                 bb = fitz.Rect(hit["bbox"])
-                hi_col = getattr(self._canvas, "_highlight_color", None)
-                if hi_col is None:
-                    hi_col = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
                 self._add({
                     "type": "highlight",
                     "page": page_idx,
                     "rect": bb,
-                    "color": hi_col
+                    "color": hi_col,
                 })
                 if hasattr(self, "_sync_thumbnails"):
                     self._sync_thumbnails({page_idx})
                 self._status("Word highlighted")
+

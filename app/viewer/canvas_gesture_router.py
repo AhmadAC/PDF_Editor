@@ -1,3 +1,4 @@
+
 # app/viewer/canvas_gesture_router.py
 """PDF_Editor – Mouse gesture routing for canvas interactions (signatures, crop, drag-to-highlight)."""
 
@@ -291,7 +292,7 @@ class CanvasGestureRouter:
                 e.accept()
                 return
 
-        # Direct Draw Highlight (Rectangle) committing to PDF with crisp rectangular geometry on top
+        # Direct Draw Highlight (Rectangle) committing to PDF with exact user-defined geometry
         if getattr(c, "_rect_hi_mode", False) and getattr(c, "_rect_hi_drag_start", None):
             start = c._rect_hi_drag_start
             end = e.position().toPoint()
@@ -301,22 +302,48 @@ class CanvasGestureRouter:
             c._rect_hi_drag_cur = None
             c.set_rect_highlight_mode(False)
 
-            if abs(end.x() - start.x()) > 5 and abs(end.y() - start.y()) > 5 and 0 <= page_idx < len(c._entries):
+            if (abs(end.x() - start.x()) >= 1 or abs(end.y() - start.y()) >= 1) and 0 <= page_idx < len(c._entries):
                 entry = c._entries[page_idx]
                 x_off = c.page_x_offset(entry)
                 z = c._zoom or 1.0
-                rx0 = max(0.0, min(start.x() - x_off, end.x() - x_off) / z)
-                ry0 = max(0.0, min(start.y() - entry.y_off, end.y() - entry.y_off) / z)
-                rx1 = min(entry.w / z, max(start.x() - x_off, end.x() - x_off) / z)
-                ry1 = min(entry.h / z, max(start.y() - entry.y_off, end.y() - entry.y_off) / z)
-                pdf_rect = fitz.Rect(rx0, ry0, rx1, ry1)
+                x0_px = min(start.x(), end.x()) - x_off
+                y0_px = min(start.y(), end.y()) - entry.y_off
+                x1_px = max(start.x(), end.x()) - x_off
+                y1_px = max(start.y(), end.y()) - entry.y_off
+                if x1_px - x0_px < 1.0:
+                    x1_px = x0_px + 1.0
+                if y1_px - y0_px < 1.0:
+                    y1_px = y0_px + 1.0
 
-                if c._doc and c._path:
+                pw_pt = entry.w / z
+                ph_pt = entry.h / z
+                rx0 = max(0.0, min(pw_pt, x0_px / z))
+                ry0 = max(0.0, min(ph_pt, y0_px / z))
+                rx1 = max(0.0, min(pw_pt, x1_px / z))
+                ry1 = max(0.0, min(ph_pt, y1_px / z))
+                if rx1 <= rx0:
+                    rx1 = min(pw_pt, rx0 + 1.0 / z)
+                    if rx1 <= rx0:
+                        rx0 = max(0.0, rx1 - 1.0 / z)
+                if ry1 <= ry0:
+                    ry1 = min(ph_pt, ry0 + 1.0 / z)
+                    if ry1 <= ry0:
+                        ry0 = max(0.0, ry1 - 1.0 / z)
+
+                if c._doc and c._path and rx1 > rx0 and ry1 > ry0:
                     try:
                         doc = fitz.open(c._path)
                         if c._password and doc.needs_pass:
                             doc.authenticate(c._password)
-                        page = doc[page_idx]
+                        src_idx = getattr(entry, "src_page", page_idx)
+                        page = doc[src_idx]
+                        vis_rect = fitz.Rect(
+                            page.rect.x0 + rx0,
+                            page.rect.y0 + ry0,
+                            page.rect.x0 + rx1,
+                            page.rect.y0 + ry1,
+                        )
+                        pdf_rect = (vis_rect * page.derotation_matrix).normalize()
                         col = tuple(float(x) for x in hi_color[:3]) if isinstance(hi_color, (list, tuple)) and len(hi_color) >= 3 else (1.0, 1.0, 0.0)
                         shape = page.new_shape()
                         shape.draw_rect(pdf_rect)
@@ -394,3 +421,5 @@ class CanvasGestureRouter:
         c.text_copied.emit("")
         c.update()
         e.accept()
+
+

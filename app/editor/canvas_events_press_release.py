@@ -1,5 +1,3 @@
-
-
 # app/editor/canvas_events_press_release.py
 """Mouse double-click, press, and release interaction handlers for PdfEditCanvas."""
 
@@ -8,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import fitz
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
 
 from app.editor.canvas_events_helpers import (
     _overlay_geometry_changed,
@@ -292,7 +290,9 @@ class CanvasPressReleaseMixin:
             return
 
         c._drag_start = pos
+        c._drag_end = None
         c._drag_rect = None
+        c._hi_sel_rects = {}
 
     def handle_mouse_release(self, e) -> None:
         c = self.canvas
@@ -352,11 +352,58 @@ class CanvasPressReleaseMixin:
             c.update()
             return
 
+        is_dragged = bool(
+            c._drag_start is not None
+            and (abs(pos.x() - c._drag_start.x()) >= 1 or abs(pos.y() - c._drag_start.y()) >= 1)
+        )
+
+        # Highlight modes: support arbitrarily small/thin drag areas & multi-row text following
+        if is_dragged and getattr(c, "_highlight_mode", False) and c._drag_start is not None:
+            if getattr(c, "_highlight_text_mode", False):
+                rects_by_page = c.compute_text_highlight_rects(c._drag_start, pos)
+                if rects_by_page:
+                    c._drag_start = None
+                    c._drag_end = None
+                    c._drag_rect = None
+                    c._hi_sel_rects = {}
+                    c.text_highlight_selected.emit(rects_by_page)
+                    c.update()
+                    return
+
+            rf = QRectF(QPointF(c._drag_start), QPointF(pos)).normalized()
+            if rf.width() < 1.0:
+                rf.setWidth(1.0)
+            if rf.height() < 1.0:
+                rf.setHeight(1.0)
+            page_idx, _lx, _ly = c._page_and_local(rf.left(), rf.top())
+            if 0 <= page_idx < len(c._page_offsets):
+                yo, pw, ph = c._page_offsets[page_idx]
+                if pw > 0 and rf.left() >= pw:
+                    rf.moveLeft(max(0.0, float(pw) - rf.width()))
+                if ph > 0 and (rf.top() - yo) >= ph:
+                    rf.moveTop(float(yo) + max(0.0, float(ph) - rf.height()))
+                local_rf = QRectF(rf.left(), rf.top() - yo, rf.width(), rf.height())
+                c._page_idx = page_idx
+                pdf_rect = c._rect_to_pdf(page_idx, local_rf, min_pt=0.0)
+                if pdf_rect is not None:
+                    c.rect_selected.emit(page_idx, pdf_rect)
+
+            c._drag_start = None
+            c._drag_end = None
+            c._drag_rect = None
+            c._hi_sel_rects = {}
+            c.update()
+            return
+
         if c._drag_rect and c._drag_rect.width() > 6 and c._drag_rect.height() > 6:
             page_idx, lx, ly = c._page_and_local(c._drag_rect.left(), c._drag_rect.top())
             yo = c._page_offsets[page_idx][0] if page_idx < len(c._page_offsets) else 0
-            local_rect = QRect(c._drag_rect.left(), c._drag_rect.top() - yo,
-                               c._drag_rect.width(), c._drag_rect.height())
+            local_rect = QRectF(
+                float(c._drag_rect.x()),
+                float(c._drag_rect.y() - yo),
+                float(c._drag_rect.width()),
+                float(c._drag_rect.height()),
+            )
             c._page_idx = page_idx
             pdf_rect = c._rect_to_pdf(page_idx, local_rect)
             if pdf_rect is not None:
@@ -373,7 +420,10 @@ class CanvasPressReleaseMixin:
                     c._open_note = None if c._open_note == hit else hit
                     c._selected_overlay_idx = hit
                     c.update()
-                    c._drag_start = None; c._drag_rect = None
+                    c._drag_start = None
+                    c._drag_end = None
+                    c._drag_rect = None
+                    c._hi_sel_rects = {}
                     return
             if c._open_note is not None:
                 c._open_note = None
@@ -391,12 +441,16 @@ class CanvasPressReleaseMixin:
                     self._emit_text_started_for_overlay(existing_text)
                     c.point_clicked.emit(page_idx, pdf_pt)
                     c.update()
-                    c._drag_start = None; c._drag_rect = None
+                    c._drag_start = None
+                    c._drag_end = None
+                    c._drag_rect = None
+                    c._hi_sel_rects = {}
                     return
 
             c.point_clicked.emit(page_idx, pdf_pt)
 
         c._drag_start = None
+        c._drag_end = None
         c._drag_rect = None
+        c._hi_sel_rects = {}
         c.update()
-
