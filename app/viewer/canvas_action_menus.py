@@ -1,6 +1,6 @@
 
 # app/viewer/canvas_action_menus.py
-"""PDF_Editor – Context menus, note interaction, comment deletion, and rich highlight/color tools with SVG icons."""
+"""PDF_Editor – Context menus, note interaction, comment deletion, and rich highlight/color/opacity tools with SVG icons."""
 from __future__ import annotations
 
 import contextlib
@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QConicalGradient, QIcon, QPainter, QPen, QPixm
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
+    QInputDialog,
     QMenu,
     QMessageBox,
     QProxyStyle,
@@ -23,11 +24,12 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from app.constants import ACCENT, TEXT_SEC
-from app.i18n import t
+from app.i18n import get_highlight_opacity, set_highlight_opacity, t
 from app.utils import (
     SVG_CHECK,
     SVG_COPY,
     SVG_EDIT,
+    SVG_EYE,
     SVG_GROUP,
     SVG_HIGHLIGHTER,
     SVG_PEN,
@@ -99,6 +101,7 @@ class CanvasActionMenuBuilder:
         self.canvas = canvas
         self._menu_style: _ScrollableMenuStyle | None = None
         self._current_hi_color: tuple[float, float, float] = (1.0, 1.0, 0.0)
+        self._current_hi_opacity: float = get_highlight_opacity()
 
     def note_icon_at(self, pos: QPoint) -> tuple[int, int] | None:
         c = self.canvas
@@ -247,6 +250,7 @@ class CanvasActionMenuBuilder:
 
             first_p = first_view_p if first_view_p is not None else min(page_rects.keys())
             col = tuple(float(x) for x in color_tuple[:3]) if isinstance(color_tuple, (list, tuple)) and len(color_tuple) >= 3 else (1.0, 1.0, 0.0)
+            hi_opacity = max(0.05, min(1.0, float(self._current_hi_opacity)))
             for src_idx, r_list in page_rects.items():
                 if 0 <= src_idx < doc.page_count:
                     page = doc[src_idx]
@@ -260,7 +264,7 @@ class CanvasActionMenuBuilder:
                         draw_r = (vis_r * page.derotation_matrix).normalize()
                         shape = page.new_shape()
                         shape.draw_rect(draw_r)
-                        shape.finish(color=None, fill=col, fill_opacity=0.45, stroke_opacity=0.0)
+                        shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
                         shape.commit(overlay=True)
 
             parent = c.parentWidget()
@@ -271,6 +275,20 @@ class CanvasActionMenuBuilder:
             c.clear_active_selection()
         except Exception as exc:
             QMessageBox.warning(c, t("msg.warning"), f"Could not highlight text: {exc}")
+
+    def _apply_chosen_opacity(self, opacity: float) -> None:
+        c = self.canvas
+        val = max(0.05, min(1.0, float(opacity)))
+        self._current_hi_opacity = val
+        set_highlight_opacity(val)
+        c.set_highlight_opacity(val)
+        win = c.window()
+        if win and hasattr(win, "_edit_tool_idx") and hasattr(win, "stack"):
+            edit_idx = win._edit_tool_idx()
+            if 0 <= edit_idx < win.stack.count():
+                edit_w = win.stack.widget(edit_idx)
+                if edit_w and hasattr(edit_w, "sync_highlight_opacity"):
+                    edit_w.sync_highlight_opacity(val)
 
     def _pick_custom_color(self) -> tuple[float, float, float] | None:
         curr = QColor(
@@ -401,6 +419,8 @@ class CanvasActionMenuBuilder:
 
                 if hasattr(edit_w, "_sync_canvas_color"):
                     edit_w._sync_canvas_color(self._current_hi_color)
+                if hasattr(edit_w, "sync_highlight_opacity"):
+                    edit_w.sync_highlight_opacity(self._current_hi_opacity)
 
                 edit_canvas = getattr(edit_w, "_canvas", None)
                 if mode == "add" and hasattr(edit_w, "_set_mode_by_idx"):
@@ -424,11 +444,21 @@ class CanvasActionMenuBuilder:
                 elif mode == "highlight_rect" and hasattr(edit_w, "_set_mode_by_idx"):
                     edit_w._set_mode_by_idx(4)
                     if edit_canvas:
-                        edit_canvas.set_highlight_mode(True, self._current_hi_color, Qt.CursorShape.CrossCursor)
+                        edit_canvas.set_highlight_mode(
+                            True,
+                            self._current_hi_color,
+                            Qt.CursorShape.CrossCursor,
+                            opacity=self._current_hi_opacity,
+                        )
                 elif mode == "highlight_text" and hasattr(edit_w, "_set_mode_by_idx"):
                     edit_w._set_mode_by_idx(3)
                     if edit_canvas:
-                        edit_canvas.set_highlight_mode(True, self._current_hi_color, Qt.CursorShape.IBeamCursor)
+                        edit_canvas.set_highlight_mode(
+                            True,
+                            self._current_hi_color,
+                            Qt.CursorShape.IBeamCursor,
+                            opacity=self._current_hi_opacity,
+                        )
 
     def show_context_menu(
         self,
@@ -439,9 +469,21 @@ class CanvasActionMenuBuilder:
         c = self.canvas
         pos = e.pos()
 
+        if getattr(c, "_suppress_next_context_menu", False):
+            c._suppress_next_context_menu = False
+            e.accept()
+            return
+
         if c._placing_signature:
             c.cancel_signature_placement()
             return
+
+        if getattr(c, "_rect_hi_mode", False):
+            c.set_rect_highlight_mode(False)
+            return
+
+        self._current_hi_opacity = get_highlight_opacity()
+        c._rect_hi_opacity = self._current_hi_opacity
 
         sig = c._active_sig
         if sig is not None and is_sig_inside_fn(pos):
@@ -517,7 +559,9 @@ class CanvasActionMenuBuilder:
             svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15),
             "Draw Highlight (Rectangle)",
         )
-        act_draw_hi_rect.triggered.connect(lambda _=False: c.set_rect_highlight_mode(True, self._current_hi_color))
+        act_draw_hi_rect.triggered.connect(
+            lambda _=False: c.set_rect_highlight_mode(True, self._current_hi_color, self._current_hi_opacity)
+        )
 
         act_hi_text = menu.addAction(
             svg_icon(SVG_HIGHLIGHTER, color=ACCENT, size=15),
@@ -533,7 +577,7 @@ class CanvasActionMenuBuilder:
             chosen = self._pick_custom_color()
             if chosen:
                 if c._rect_hi_mode:
-                    c.set_rect_highlight_mode(True, chosen)
+                    c.set_rect_highlight_mode(True, chosen, self._current_hi_opacity)
                 if c._sel_text:
                     self._apply_highlight_to_selection(chosen)
 
@@ -546,11 +590,39 @@ class CanvasActionMenuBuilder:
             def _make_color_handler(ct=rgb_tuple):
                 return lambda _=False: (
                     setattr(self, "_current_hi_color", ct),
-                    c.set_rect_highlight_mode(True, ct) if getattr(c, "_rect_hi_mode", False) else None,
+                    c.set_rect_highlight_mode(True, ct, self._current_hi_opacity) if getattr(c, "_rect_hi_mode", False) else None,
                     self._apply_highlight_to_selection(ct) if c._sel_text else None,
                 )
 
             act_color.triggered.connect(_make_color_handler(rgb_tuple))
+
+        cur_op_pct = int(round(self._current_hi_opacity * 100))
+        op_menu = menu.addMenu(svg_icon(SVG_EYE, color=ACCENT, size=15), f"Highlight Opacity ({cur_op_pct}%)")
+        for pct in (100, 80, 60, 45, 30, 15):
+            is_cur = abs(cur_op_pct - pct) <= 1
+            lbl = f"{pct}%  (Current)" if is_cur else f"{pct}%"
+            act_op = op_menu.addAction(
+                svg_icon(SVG_CHECK if is_cur else SVG_EYE, color=ACCENT, size=14),
+                lbl,
+            )
+            act_op.triggered.connect(lambda _=False, val=pct / 100.0: self._apply_chosen_opacity(val))
+        op_menu.addSeparator()
+        act_op_custom = op_menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Custom Opacity...")
+
+        def _on_custom_opacity():
+            val, ok = QInputDialog.getInt(
+                c,
+                "Highlight Opacity",
+                "Highlight opacity (5% - 100%):",
+                max(5, min(100, cur_op_pct)),
+                5,
+                100,
+                1,
+            )
+            if ok:
+                self._apply_chosen_opacity(val / 100.0)
+
+        act_op_custom.triggered.connect(lambda _=False: _on_custom_opacity())
 
         menu.addSeparator()
         act_sig = menu.addAction(svg_icon(SVG_SIGNATURE, color=ACCENT, size=15), t("viewer.add_signature"))

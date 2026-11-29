@@ -1,3 +1,5 @@
+
+
 # app/editor/canvas_painter1.py
 """Canvas painter: renders pages, overlays, multi-line & multi-color text runs, drop shadows, outlines, cloud boxes, grouped pictures, vector drawings, opacity, rotation, flips, check/cross stamps, text, notes, and strokes."""
 
@@ -428,7 +430,9 @@ def _paint_overlay_body(
 
     elif etype == "highlight":
         c = e.get("color", (1, 1, 0))
-        col = QColor(int(c[0]*255), int(c[1]*255), int(c[2]*255), int(round(120 * op)))
+        base_hl = float(e["opacity"]) if "opacity" in e else 0.45
+        hl_op = max(0.02, min(1.0, base_hl * parent_opacity))
+        col = QColor(int(c[0]*255), int(c[1]*255), int(c[2]*255), int(round(255 * hl_op)))
         rects = e.get("rects")
         if rects:
             if not skip_body_for_z_back:
@@ -836,8 +840,9 @@ class CanvasPainter:
         # 6. Drag selection / highlight preview
         if getattr(canvas, "_highlight_mode", False) and (canvas._drag_start is not None or canvas._drag_rect is not None):
             hi_c = getattr(canvas, "_highlight_color", (1.0, 1.0, 0.0))
+            hi_op = max(0.05, min(1.0, float(getattr(canvas, "_highlight_opacity", 0.45))))
             col_border = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 230)
-            col_fill = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), 110)
+            col_fill = QColor(int(hi_c[0]*255), int(hi_c[1]*255), int(hi_c[2]*255), int(round(255 * hi_op)))
 
             hi_sel_rects = getattr(canvas, "_hi_sel_rects", None)
             if getattr(canvas, "_highlight_text_mode", False) and hi_sel_rects:
@@ -890,4 +895,5 @@ class CanvasPainter:
                 p.setBrush(QColor(59, 130, 246, 35))
                 p.drawRect(qr)
                 _draw_selection_box(p, qr, handle_size=8, draw_handles=True, is_locked=False)
+
 

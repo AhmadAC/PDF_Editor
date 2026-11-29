@@ -1,3 +1,4 @@
+
 # app/viewer/canvas_1.py
 """PDF_Editor – _SelectCanvas: continuous-scroll visual PDF viewer canvas with zoom, highlights, signatures, and notes."""
 
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
 
 from app.constants import BG_INNER, _LN
 from app.editor.dialogs import _SignatureDialog, load_signature_pixmap
-from app.i18n import _CONFIG_PATH, _update_config
+from app.i18n import _CONFIG_PATH, _update_config, get_highlight_opacity
 from app.viewer.canvas_interaction import CanvasInteractionHandler
 from app.viewer.canvas_painter import CanvasPainter
 from app.viewer.canvas_worker import (
@@ -100,8 +101,10 @@ class _SelectCanvas(QWidget):
 
         self._rect_hi_mode: bool = False
         self._rect_hi_color: tuple[float, float, float] = (1.0, 1.0, 0.0)
+        self._rect_hi_opacity: float = get_highlight_opacity()
         self._rect_hi_drag_start: QPoint | None = None
         self._rect_hi_drag_cur: QPoint | None = None
+        self._suppress_next_context_menu: bool = False
 
         self._placing_signature: bool = False
         self._placing_sig_path: str = ""
@@ -175,9 +178,16 @@ class _SelectCanvas(QWidget):
             self._crop_drag_cur = None
         self.update()
 
-    def set_rect_highlight_mode(self, active: bool, color: tuple[float, float, float] = (1.0, 1.0, 0.0)):
+    def set_rect_highlight_mode(
+        self,
+        active: bool,
+        color: tuple[float, float, float] = (1.0, 1.0, 0.0),
+        opacity: float | None = None,
+    ):
         self._rect_hi_mode = active
         self._rect_hi_color = color
+        if opacity is not None:
+            self._rect_hi_opacity = max(0.05, min(1.0, float(opacity)))
         if active:
             self._crop_mode = False
             self.setCursor(Qt.CursorShape.CrossCursor)
@@ -185,6 +195,10 @@ class _SelectCanvas(QWidget):
             self.setCursor(Qt.CursorShape.IBeamCursor)
             self._rect_hi_drag_start = None
             self._rect_hi_drag_cur = None
+        self.update()
+
+    def set_highlight_opacity(self, opacity: float) -> None:
+        self._rect_hi_opacity = max(0.05, min(1.0, float(opacity)))
         self.update()
 
     def set_crop_preview(self, crop_data: dict | None):
@@ -686,3 +700,4 @@ class _SelectCanvas(QWidget):
             e.accept()
         else:
             super().wheelEvent(e)
+

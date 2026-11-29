@@ -1,4 +1,3 @@
-
 # app/editor/canvas_events_move_key.py
 """Mouse move, hover cursor, marquee selection geometry, and keyboard handlers for PdfEditCanvas."""
 
@@ -266,6 +265,19 @@ class CanvasMoveKeyMixin:
                 c.cancel_stamp_placement()
                 e.accept()
                 return
+            if getattr(c, "_highlight_mode", False):
+                c._drag_start = None
+                c._drag_end = None
+                c._drag_rect = None
+                c._hi_sel_rects = {}
+                tab = _find_tab_editar(c)
+                if tab is not None:
+                    tab._set_mode_by_idx(9)
+                else:
+                    c.set_highlight_mode(False)
+                    c.mode_change_requested.emit(9)
+                e.accept()
+                return
             if c._selected_overlay_idx >= 0:
                 c._selected_overlay_idx = -1
                 c._overlay_mgr.discard_untouched_existing()
@@ -313,4 +325,3 @@ class CanvasMoveKeyMixin:
                     c.scale_selected_overlay(0.90)
                     e.accept()
                     return
-

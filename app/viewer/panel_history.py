@@ -330,6 +330,10 @@ class PanelHistoryMixin:
             orig_path = getattr(self, "_original_doc_path", "") or getattr(self, "_current_path", "")
             orig_path = os.path.normpath(orig_path) if orig_path else ""
 
+            was_rect_hi = bool(getattr(self._canvas, "_rect_hi_mode", False))
+            rect_hi_col = getattr(self._canvas, "_rect_hi_color", (1.0, 1.0, 0.0))
+            rect_hi_op = getattr(self._canvas, "_rect_hi_opacity", 0.45)
+
             scroll_val = self._canvas_scroll.verticalScrollBar().value()
             viewed_page = self._canvas.page_at_y(scroll_val) if self._canvas.page_count() > 0 else 0
             cur_selected = self._thumbnails.selected_pages() if hasattr(self, "_thumbnails") else [0]
@@ -408,6 +412,9 @@ class PanelHistoryMixin:
                 _is_history_step=True,
             )
 
+            if was_rect_hi:
+                self._canvas.set_rect_highlight_mode(True, rect_hi_col, rect_hi_op)
+
             if win and hasattr(win, "_tab_bar") and hasattr(win, "_viewers"):
                 for idx, v in enumerate(win._viewers):
                     if v is self:
@@ -438,5 +445,4 @@ class PanelHistoryMixin:
                 win._set_status("Document modified (Press Ctrl+S to save changes)")
         except Exception as exc:
             show_error(self, exc)
-
 

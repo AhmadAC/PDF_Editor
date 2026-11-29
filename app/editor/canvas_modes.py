@@ -33,6 +33,7 @@ class CanvasModesMixin(_Base):
         _highlight_mode: bool
         _highlight_text_mode: bool
         _highlight_color: tuple
+        _highlight_opacity: float
         _hi_sel_rects: dict
         _draw_mode: bool
         _draw_color: tuple
@@ -90,10 +91,13 @@ class CanvasModesMixin(_Base):
         active: bool,
         color: tuple = (1.0, 1.0, 0.0),
         cursor_shape: Qt.CursorShape = Qt.CursorShape.CrossCursor,
+        opacity: float | None = None,
     ):
         self._highlight_mode = active
         self._highlight_text_mode = bool(active and cursor_shape == Qt.CursorShape.IBeamCursor)
         self._highlight_color = color
+        if opacity is not None:
+            self._highlight_opacity = max(0.05, min(1.0, float(opacity)))
         if not active:
             self._hi_sel_rects = {}
         if active:
@@ -111,6 +115,10 @@ class CanvasModesMixin(_Base):
             and not self._select_mode
         ):
             self.setCursor(Qt.CursorShape.ArrowCursor)
+        self.update()
+
+    def set_highlight_opacity(self, opacity: float) -> None:
+        self._highlight_opacity = max(0.05, min(1.0, float(opacity)))
         self.update()
 
     def set_text_mode(self, active: bool):

@@ -63,7 +63,9 @@ class CanvasContextMenuMixin:
         c = self.canvas
         if not (0 <= idx < len(c._overlays)):
             return
-        cur_op = float(c._overlays[idx].get("opacity", 1.0))
+        ov = c._overlays[idx]
+        default_op = 0.45 if ov.get("type") == "highlight" else 1.0
+        cur_op = float(ov.get("opacity", default_op))
         dlg = _OpacityAdjustDialog(c, idx, int(round(cur_op * 100)), parent=c)
         dlg.exec()
 
@@ -72,11 +74,28 @@ class CanvasContextMenuMixin:
         pos = e.pos()
         tab = _find_tab_editar(c)
 
+        if getattr(c, "_suppress_next_context_menu", False):
+            c._suppress_next_context_menu = False
+            e.accept()
+            return
+
         if c._placing_signature:
             c.cancel_signature_placement()
             return
         if getattr(c, "_placing_stamp", False):
             c.cancel_stamp_placement()
+            return
+
+        if getattr(c, "_highlight_mode", False) and not getattr(c, "_highlight_text_mode", False):
+            c._drag_start = None
+            c._drag_end = None
+            c._drag_rect = None
+            c._hi_sel_rects = {}
+            if tab is not None:
+                tab._set_mode_by_idx(9)
+            else:
+                c.set_highlight_mode(False)
+                c.mode_change_requested.emit(9)
             return
 
         if not (0 <= c._selected_overlay_idx < len(c._overlays) and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos)):
@@ -137,11 +156,14 @@ class CanvasContextMenuMixin:
                 act_fv = rot_menu.addAction(svg_icon(SVG_SWAP, color=ACCENT, size=15), "Flip Vertical")
                 act_fv.triggered.connect(lambda _=False, i=ov_idx: c.flip_selected_overlay(False, i))
 
-                cur_op_pct = int(round(float(ov.get("opacity", 1.0)) * 100))
+                default_op = 0.45 if ov.get("type") == "highlight" else 1.0
+                cur_op_pct = int(round(float(ov.get("opacity", default_op)) * 100))
                 op_menu = menu.addMenu(svg_icon(SVG_EYE, color=ACCENT, size=15), f"Opacity ({cur_op_pct}%)")
-                for pct in (100, 80, 60, 40, 20):
-                    label = f"{pct}%  (Current)" if abs(cur_op_pct - pct) <= 2 else f"{pct}%"
-                    act_op = op_menu.addAction(svg_icon(SVG_CHECK if abs(cur_op_pct - pct) <= 2 else SVG_EYE, color=ACCENT, size=14), label)
+                presets = (100, 80, 60, 45, 30, 15) if ov.get("type") == "highlight" else (100, 80, 60, 40, 20)
+                for pct in presets:
+                    is_cur = abs(cur_op_pct - pct) <= 1
+                    label = f"{pct}%  (Current)" if is_cur else f"{pct}%"
+                    act_op = op_menu.addAction(svg_icon(SVG_CHECK if is_cur else SVG_EYE, color=ACCENT, size=14), label)
                     act_op.triggered.connect(lambda _=False, i=ov_idx, val=pct / 100.0: c.set_selected_overlay_opacity(val, i))
                 op_menu.addSeparator()
                 act_op_custom = op_menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Custom Opacity...")
@@ -238,7 +260,7 @@ class CanvasContextMenuMixin:
         act_draw_hi_rect.triggered.connect(
             lambda _=False: (
                 _activate_mode(4),
-                c.set_highlight_mode(True, c._highlight_color, Qt.CursorShape.CrossCursor),
+                c.set_highlight_mode(True, c._highlight_color, Qt.CursorShape.CrossCursor, opacity=c._highlight_opacity),
             )
         )
 
@@ -246,7 +268,7 @@ class CanvasContextMenuMixin:
         act_hi_text.triggered.connect(
             lambda _=False: (
                 _activate_mode(3),
-                c.set_highlight_mode(True, c._highlight_color, Qt.CursorShape.IBeamCursor),
+                c.set_highlight_mode(True, c._highlight_color, Qt.CursorShape.IBeamCursor, opacity=c._highlight_opacity),
             )
         )
         menu.addSeparator()
@@ -260,7 +282,7 @@ class CanvasContextMenuMixin:
             if tab is not None and hasattr(tab, "_sync_canvas_color"):
                 tab._sync_canvas_color(c_tup)
             if c._highlight_mode:
-                c.set_highlight_mode(True, c_tup, c.cursor().shape())
+                c.set_highlight_mode(True, c_tup, c.cursor().shape(), opacity=c._highlight_opacity)
             elif c._draw_mode:
                 c.set_draw_mode(True, c_tup)
 

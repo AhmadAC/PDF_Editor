@@ -6,9 +6,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import fitz
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt
 
 from app.editor.canvas_events_helpers import (
+    _find_tab_editar,
     _overlay_geometry_changed,
     smooth_stroke_points,
 )
@@ -72,7 +73,6 @@ class CanvasPressReleaseMixin:
 
     def _commit_overlay_mutation(self, ov: dict, before_snap: dict | None, force_committed: bool = False) -> None:
         c = self.canvas
-        page_idx = ov.get("page", 0)
         if force_committed or (ov.get("_existing") and not ov.get("_dirty")):
             ov["_dirty"] = True
             if hasattr(c, "overlay_committed"):
@@ -120,6 +120,7 @@ class CanvasPressReleaseMixin:
         if c._placing_signature:
             if e.button() == Qt.MouseButton.RightButton:
                 c.cancel_signature_placement()
+                c._suppress_next_context_menu = True
                 e.accept()
                 return
             if e.button() == Qt.MouseButton.LeftButton:
@@ -148,6 +149,7 @@ class CanvasPressReleaseMixin:
         if getattr(c, "_placing_stamp", False):
             if e.button() == Qt.MouseButton.RightButton:
                 c.cancel_stamp_placement()
+                c._suppress_next_context_menu = True
                 e.accept()
                 return
             if e.button() == Qt.MouseButton.LeftButton:
@@ -171,6 +173,26 @@ class CanvasPressReleaseMixin:
                 c.update()
                 e.accept()
                 return
+
+        # Right-click exits Draw Highlight (Rectangle) mode cleanly
+        if (
+            e.button() == Qt.MouseButton.RightButton
+            and getattr(c, "_highlight_mode", False)
+            and not getattr(c, "_highlight_text_mode", False)
+        ):
+            c._drag_start = None
+            c._drag_end = None
+            c._drag_rect = None
+            c._hi_sel_rects = {}
+            c._suppress_next_context_menu = True
+            tab = _find_tab_editar(c)
+            if tab is not None:
+                tab._set_mode_by_idx(9)
+            else:
+                c.set_highlight_mode(False)
+                c.mode_change_requested.emit(9)
+            e.accept()
+            return
 
         is_paint_tool = bool(
             c._draw_mode or getattr(c, "_highlight_mode", False) or getattr(c, "_redact_mode", False)

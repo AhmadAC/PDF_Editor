@@ -1,3 +1,4 @@
+
 # app/viewer/canvas_keystroke_exec.py
 """PDF_Editor – Keyboard navigation, shortcuts, undo/redo, page clipboard, and active item manipulation."""
 from __future__ import annotations
@@ -49,10 +50,14 @@ class CanvasKeystrokeHandler:
                 c.zoom_reset()
                 return True
 
-        # 3. Placing signature cancellation
-        if c._placing_signature and key == Qt.Key.Key_Escape:
-            c.cancel_signature_placement()
-            return True
+        # 3. Placing signature or draw highlight cancellation
+        if key == Qt.Key.Key_Escape:
+            if c._placing_signature:
+                c.cancel_signature_placement()
+                return True
+            if getattr(c, "_rect_hi_mode", False):
+                c.set_rect_highlight_mode(False)
+                return True
 
         # 4. Active Signature manipulation
         if c._active_sig is not None:
@@ -211,3 +216,5 @@ class CanvasKeystrokeHandler:
             return True
 
         return False
+
+

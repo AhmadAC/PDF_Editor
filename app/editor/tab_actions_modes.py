@@ -1,5 +1,5 @@
 # app/editor/tab_actions_modes.py
-"""Editing modes, stamp placement tools, and color shortcut actions for TabEditar."""
+"""Editing modes, stamp placement tools, highlight opacity persistence, and color shortcut actions for TabEditar."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from app.editor.tab_constants import (
     _MODE_SIGNATURE,
     _MODE_TEXT,
 )
-from app.i18n import t
+from app.i18n import get_highlight_opacity, set_highlight_opacity, t
 from app.utils import svg_for_name
 
 try:
@@ -53,7 +53,7 @@ _COLOR_SHORTCUTS: dict[int, tuple[str, tuple[float, float, float]]] = {
 
 
 class TabModesActionsMixin(_Base):
-    """Mixin providing mode switching, color shortcut routing, and stamp insertion."""
+    """Mixin providing mode switching, highlight opacity sync, color shortcut routing, and stamp insertion."""
 
     if TYPE_CHECKING:
         _mode_idx: int
@@ -70,6 +70,10 @@ class TabModesActionsMixin(_Base):
         _draw_width_slider: Any
         _hi_color: Any
         _hi_rect_color: Any
+        _hi_opacity_slider: Any
+        _hi_opacity_spin: Any
+        _hi_rect_opacity_slider: Any
+        _hi_rect_opacity_spin: Any
         _img_drop: Any
         _stamp_size: Any
         _stamp_color: Any
@@ -85,6 +89,55 @@ class TabModesActionsMixin(_Base):
         def _save_text_settings(self) -> None: ...
         def _on_overlay_committed(self, edit: dict) -> None: ...
         def _on_overlay_transformed(self, edit: dict, before_snap: dict) -> None: ...
+
+    def sync_highlight_opacity(self, opacity: float) -> None:
+        """Synchronize both highlight opacity sliders/spinboxes and canvas without re-triggering saves."""
+        op = max(0.05, min(1.0, float(opacity)))
+        pct = max(5, min(100, int(round(op * 100))))
+        for w_name in ("_hi_opacity_slider", "_hi_opacity_spin", "_hi_rect_opacity_slider", "_hi_rect_opacity_spin"):
+            w = getattr(self, w_name, None)
+            if w is not None:
+                w.blockSignals(True)
+                w.setValue(pct)
+                w.blockSignals(False)
+        if hasattr(self, "_canvas") and self._canvas is not None:
+            self._canvas._highlight_opacity = op
+
+    def _on_highlight_opacity_changed(self, pct: int) -> None:
+        """Persist highlight opacity for all future highlights and apply only to a selected highlight if any."""
+        op = max(0.05, min(1.0, float(pct) / 100.0))
+        self.sync_highlight_opacity(op)
+        set_highlight_opacity(op)
+        if hasattr(self, "_canvas") and self._canvas is not None:
+            self._canvas.set_highlight_opacity(op)
+            sel_idx = getattr(self._canvas, "_selected_overlay_idx", -1)
+            if 0 <= sel_idx < len(self._canvas._overlays):
+                ov = self._canvas._overlays[sel_idx]
+                if not ov.get("_deleted") and ov.get("type") == "highlight":
+                    before_snap = snapshot_overlay(ov)
+                    was_untouched = bool(ov.get("_existing") and not ov.get("_dirty"))
+                    ov["opacity"] = op
+                    if was_untouched:
+                        ov["_dirty"] = True
+                        self._on_overlay_committed(ov)
+                    else:
+                        self._on_overlay_transformed(ov, before_snap)
+                    self._canvas.overlay_changed.emit()
+                    self._canvas.update()
+                    if hasattr(self, "_sync_thumbnails"):
+                        self._sync_thumbnails({ov.get("page", 0)})
+
+        win = self.window() if hasattr(self, "window") else None
+        if win is not None:
+            for v in getattr(win, "_viewers", []) or []:
+                vc = getattr(v, "_canvas", None)
+                if vc is not None:
+                    if hasattr(vc, "set_highlight_opacity"):
+                        vc.set_highlight_opacity(op)
+                    inter = getattr(vc, "_interaction", None)
+                    mb = getattr(inter, "menu_builder", None) if inter else None
+                    if mb is not None:
+                        mb._current_hi_opacity = op
 
     def _apply_color_shortcut(self, digit: int) -> bool:
         """Apply Ctrl+1..0 color shortcut to selected text inside active inline editor, selected overlay, or all text boxes."""
@@ -271,11 +324,19 @@ class TabModesActionsMixin(_Base):
         is_hi_text = (idx == _MODE_HIGHLIGHT)
         is_hi_rect = (idx == _MODE_HIGHLIGHT_RECT)
         if is_hi_text:
+            hi_op = get_highlight_opacity()
+            self.sync_highlight_opacity(hi_op)
             hi_col = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
-            self._canvas.set_highlight_mode(True, color=hi_col, cursor_shape=Qt.CursorShape.IBeamCursor)
+            self._canvas.set_highlight_mode(
+                True, color=hi_col, cursor_shape=Qt.CursorShape.IBeamCursor, opacity=hi_op
+            )
         elif is_hi_rect:
+            hi_op = get_highlight_opacity()
+            self.sync_highlight_opacity(hi_op)
             hi_col = self._hi_rect_color.color_tuple() if hasattr(self, "_hi_rect_color") else (1.0, 1.0, 0.0)
-            self._canvas.set_highlight_mode(True, color=hi_col, cursor_shape=Qt.CursorShape.CrossCursor)
+            self._canvas.set_highlight_mode(
+                True, color=hi_col, cursor_shape=Qt.CursorShape.CrossCursor, opacity=hi_op
+            )
         else:
             self._canvas.set_highlight_mode(False)
 

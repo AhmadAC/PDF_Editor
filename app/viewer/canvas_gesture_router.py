@@ -10,6 +10,8 @@ import fitz
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtWidgets import QApplication
 
+from app.i18n import get_highlight_opacity
+
 if TYPE_CHECKING:
     from app.viewer.canvas_1 import _SelectCanvas
     from app.viewer.canvas_action_menus import CanvasActionMenuBuilder
@@ -84,6 +86,7 @@ class CanvasGestureRouter:
         if c._placing_signature:
             if e.button() == Qt.MouseButton.RightButton:
                 c.cancel_signature_placement()
+                c._suppress_next_context_menu = True
                 e.accept()
                 return
             if e.button() == Qt.MouseButton.LeftButton:
@@ -139,14 +142,20 @@ class CanvasGestureRouter:
             if e.button() == Qt.MouseButton.LeftButton:
                 c.commit_active_signature()
 
-        # 3. Direct Draw Highlight (Rectangle) Mode
-        if getattr(c, "_rect_hi_mode", False) and e.button() == Qt.MouseButton.LeftButton:
-            c.setFocus()
-            c._rect_hi_drag_start = pos
-            c._rect_hi_drag_cur = pos
-            c.update()
-            e.accept()
-            return
+        # 3. Direct Draw Highlight (Rectangle) Mode — keep drawing until right-click
+        if getattr(c, "_rect_hi_mode", False):
+            if e.button() == Qt.MouseButton.RightButton:
+                c.set_rect_highlight_mode(False)
+                c._suppress_next_context_menu = True
+                e.accept()
+                return
+            if e.button() == Qt.MouseButton.LeftButton:
+                c.setFocus()
+                c._rect_hi_drag_start = pos
+                c._rect_hi_drag_cur = pos
+                c.update()
+                e.accept()
+                return
 
         # 4. Crop mode
         if c._crop_mode and e.button() == Qt.MouseButton.LeftButton:
@@ -292,15 +301,18 @@ class CanvasGestureRouter:
                 e.accept()
                 return
 
-        # Direct Draw Highlight (Rectangle) committing to PDF with exact user-defined geometry
+        # Direct Draw Highlight (Rectangle) committing to PDF and staying active until right-click
         if getattr(c, "_rect_hi_mode", False) and getattr(c, "_rect_hi_drag_start", None):
+            if e.button() != Qt.MouseButton.LeftButton:
+                e.accept()
+                return
             start = c._rect_hi_drag_start
             end = e.position().toPoint()
             page_idx = c.page_at_y(start.y())
             hi_color = getattr(c, "_rect_hi_color", (1.0, 1.0, 0.0))
+            hi_opacity = max(0.05, min(1.0, float(getattr(c, "_rect_hi_opacity", get_highlight_opacity()))))
             c._rect_hi_drag_start = None
             c._rect_hi_drag_cur = None
-            c.set_rect_highlight_mode(False)
 
             if (abs(end.x() - start.x()) >= 1 or abs(end.y() - start.y()) >= 1) and 0 <= page_idx < len(c._entries):
                 entry = c._entries[page_idx]
@@ -347,7 +359,7 @@ class CanvasGestureRouter:
                         col = tuple(float(x) for x in hi_color[:3]) if isinstance(hi_color, (list, tuple)) and len(hi_color) >= 3 else (1.0, 1.0, 0.0)
                         shape = page.new_shape()
                         shape.draw_rect(pdf_rect)
-                        shape.finish(color=None, fill=col, fill_opacity=0.45, stroke_opacity=0.0)
+                        shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
                         shape.commit(overlay=True)
 
                         parent = c.parentWidget()

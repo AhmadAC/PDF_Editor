@@ -139,7 +139,8 @@ class _SelectionRowWidget(QWidget):
         layout.addWidget(self.name_edit, 1)
 
         # 4. Opacity SpinBox
-        op_val = int(round(float(overlay.get("opacity", 1.0)) * 100))
+        default_op = 0.45 if etype == "highlight" else 1.0
+        op_val = int(round(float(overlay.get("opacity", default_op)) * 100))
         self.spin_opacity = QSpinBox()
         self.spin_opacity.setRange(0, 100)
         self.spin_opacity.setSuffix("%")

@@ -17,6 +17,7 @@ from app.editor.overlay_geometry import (
     overlay_pdf_rect,
     snapshot_overlay,
 )
+from app.i18n import set_highlight_opacity
 
 
 class OverlayActionsMixin:
@@ -384,6 +385,15 @@ class OverlayActionsMixin:
         snap = before_snap if before_snap is not None else snapshot_overlay(ov)
         was_untouched = bool(ov.get("_existing") and not ov.get("_dirty"))
         ov["opacity"] = max(0.0, min(1.0, float(opacity)))
+
+        if ov.get("type") == "highlight":
+            hl_op = max(0.05, min(1.0, float(opacity)))
+            set_highlight_opacity(hl_op)
+            c._highlight_opacity = hl_op
+            from app.editor.canvas_events_helpers import _find_tab_editar
+            tab = _find_tab_editar(c)
+            if tab is not None and hasattr(tab, "sync_highlight_opacity"):
+                tab.sync_highlight_opacity(hl_op)
 
         if was_untouched:
             ov["_dirty"] = True

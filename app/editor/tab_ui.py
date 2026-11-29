@@ -1,5 +1,6 @@
+
 # app/editor/tab_ui.py
-"""PDF_Editor – tab_ui: UI builder and styling manager for TabEditar with Fill & Sign check/cross tools and text effects using SVG icons."""
+"""PDF_Editor – tab_ui: UI builder and styling manager for TabEditar with Fill & Sign check/cross tools, highlight opacity persistence, and text effects using SVG icons."""
 
 import json
 import os
@@ -23,7 +24,7 @@ from app.utils import (
     SVG_HIGHLIGHTER, SVG_ITALIC, SVG_PLUS, SVG_ROTATE_LEFT, SVG_ROTATE_RIGHT,
     SVG_CHEVRON_LEFT, SVG_CHEVRON_RIGHT, SVG_SIGNATURE, SVG_TRASH,
 )
-from app.i18n import t, get_saved_signature, _CONFIG_PATH
+from app.i18n import t, get_saved_signature, get_highlight_opacity, _CONFIG_PATH
 from app.widgets import DropFileEdit, ColorPickerButton, FocusSpinBox, FocusComboBox
 from app.editor.canvas import PdfEditCanvas
 from app.editor.dialogs import load_signature_pixmap
@@ -619,24 +620,68 @@ def _build_mode_options(tab) -> None:
     tab._hint_labels.append(hint2); v2.addWidget(hint2); v2.addStretch()
     tab._opt_stack.addWidget(w2)
 
+    init_hi_pct = max(5, min(100, int(round(get_highlight_opacity() * 100))))
+
     # 3 - Highlight Text
-    w3 = QWidget(); v3 = QVBoxLayout(w3); v3.setContentsMargins(0, 4, 0, 0); v3.setSpacing(4)
+    w3 = QWidget(); v3 = QVBoxLayout(w3); v3.setContentsMargins(0, 4, 0, 0); v3.setSpacing(6)
     v3.addWidget(QLabel(t("edit.color")))
     tab._hi_color = ColorPickerButton((1, 1, 0))
-    tab._hi_color.color_changed.connect(lambda c: tab._canvas.set_highlight_mode(tab._mode_idx == 3, color=c, cursor_shape=Qt.CursorShape.IBeamCursor))
+    tab._hi_color.color_changed.connect(
+        lambda c: tab._canvas.set_highlight_mode(
+            tab._mode_idx == 3, color=c, cursor_shape=Qt.CursorShape.IBeamCursor,
+            opacity=getattr(tab._canvas, "_highlight_opacity", get_highlight_opacity()),
+        )
+    )
     v3.addWidget(tab._hi_color)
+    v3.addWidget(QLabel("Opacity:"))
+    hi_op_row = QHBoxLayout()
+    hi_op_row.setSpacing(6)
+    tab._hi_opacity_slider = QSlider(Qt.Orientation.Horizontal)
+    tab._hi_opacity_slider.setRange(5, 100)
+    tab._hi_opacity_slider.setValue(init_hi_pct)
+    tab._hi_opacity_spin = FocusSpinBox()
+    tab._hi_opacity_spin.setRange(5, 100)
+    tab._hi_opacity_spin.setSuffix("%")
+    tab._hi_opacity_spin.setValue(init_hi_pct)
+    tab._hi_opacity_spin.setFixedWidth(68)
+    tab._hi_opacity_slider.valueChanged.connect(tab._on_highlight_opacity_changed)
+    tab._hi_opacity_spin.valueChanged.connect(tab._on_highlight_opacity_changed)
+    hi_op_row.addWidget(tab._hi_opacity_slider, 1)
+    hi_op_row.addWidget(tab._hi_opacity_spin)
+    v3.addLayout(hi_op_row)
     hint3 = QLabel(t("edit.hint.highlight", default="Drag across text or click a word to highlight it (snaps to lines)."))
     hint3.setStyleSheet(f"color:{TEXT_SEC}; font-size:11px;"); hint3.setWordWrap(True)
     tab._hint_labels.append(hint3); v3.addWidget(hint3); v3.addStretch()
     tab._opt_stack.addWidget(w3)
 
     # 4 - Highlight Rectangle
-    w3_rect = QWidget(); v3_r = QVBoxLayout(w3_rect); v3_r.setContentsMargins(0, 4, 0, 0); v3_r.setSpacing(4)
+    w3_rect = QWidget(); v3_r = QVBoxLayout(w3_rect); v3_r.setContentsMargins(0, 4, 0, 0); v3_r.setSpacing(6)
     v3_r.addWidget(QLabel(t("edit.color")))
     tab._hi_rect_color = ColorPickerButton((1, 1, 0))
-    tab._hi_rect_color.color_changed.connect(lambda c: tab._canvas.set_highlight_mode(tab._mode_idx == 4, color=c, cursor_shape=Qt.CursorShape.CrossCursor))
+    tab._hi_rect_color.color_changed.connect(
+        lambda c: tab._canvas.set_highlight_mode(
+            tab._mode_idx == 4, color=c, cursor_shape=Qt.CursorShape.CrossCursor,
+            opacity=getattr(tab._canvas, "_highlight_opacity", get_highlight_opacity()),
+        )
+    )
     v3_r.addWidget(tab._hi_rect_color)
-    hint3_r = QLabel(t("edit.hint.highlight_rect", default="Drag across any area to draw a highlight rectangle box."))
+    v3_r.addWidget(QLabel("Opacity:"))
+    hi_rect_op_row = QHBoxLayout()
+    hi_rect_op_row.setSpacing(6)
+    tab._hi_rect_opacity_slider = QSlider(Qt.Orientation.Horizontal)
+    tab._hi_rect_opacity_slider.setRange(5, 100)
+    tab._hi_rect_opacity_slider.setValue(init_hi_pct)
+    tab._hi_rect_opacity_spin = FocusSpinBox()
+    tab._hi_rect_opacity_spin.setRange(5, 100)
+    tab._hi_rect_opacity_spin.setSuffix("%")
+    tab._hi_rect_opacity_spin.setValue(init_hi_pct)
+    tab._hi_rect_opacity_spin.setFixedWidth(68)
+    tab._hi_rect_opacity_slider.valueChanged.connect(tab._on_highlight_opacity_changed)
+    tab._hi_rect_opacity_spin.valueChanged.connect(tab._on_highlight_opacity_changed)
+    hi_rect_op_row.addWidget(tab._hi_rect_opacity_slider, 1)
+    hi_rect_op_row.addWidget(tab._hi_rect_opacity_spin)
+    v3_r.addLayout(hi_rect_op_row)
+    hint3_r = QLabel(t("edit.hint.highlight_rect", default="Drag across any area to draw highlight rectangles (right-click to stop)."))
     hint3_r.setStyleSheet(f"color:{TEXT_SEC}; font-size:11px;"); hint3_r.setWordWrap(True)
     tab._hint_labels.append(hint3_r); v3_r.addWidget(hint3_r); v3_r.addStretch()
     tab._opt_stack.addWidget(w3_rect)
@@ -921,3 +966,5 @@ def update_tab_theme(tab, dark: bool) -> None:
                 if dark else
                 f"background:#D6E8FA; border:1px solid #70A7DB; color:{ACCENT}; border-radius:6px;"
             )
+
+

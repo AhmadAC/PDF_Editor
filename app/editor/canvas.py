@@ -10,6 +10,7 @@ from PySide6.QtGui import QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from app.constants import BG_INNER
+from app.i18n import get_highlight_opacity
 
 try:
     from app.editor.canvas_events1 import CanvasEventHandler
@@ -141,8 +142,10 @@ class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasView
         self._highlight_mode = False
         self._highlight_text_mode = False
         self._highlight_color = (1.0, 1.0, 0.0)
+        self._highlight_opacity = get_highlight_opacity()
         self._hi_sel_rects: dict[int, list[fitz.Rect]] = {}
         self._cached_page_lines: dict[int, list[dict]] = {}
+        self._suppress_next_context_menu: bool = False
         self._draw_color  = (1.0, 0.0, 0.0)
         self._draw_width  = 2
         self._current_stroke = None

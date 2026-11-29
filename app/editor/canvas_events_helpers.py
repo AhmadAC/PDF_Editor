@@ -19,7 +19,7 @@ from app.editor.canvas_overlay1 import (
     restore_overlay_snapshot,
     snapshot_overlay,
 )
-from app.i18n import t
+from app.i18n import set_highlight_opacity, t
 
 
 class _OpacityAdjustDialog(QDialog):
@@ -106,6 +106,14 @@ class _OpacityAdjustDialog(QDialog):
             self._ov["opacity"] = final_op
             if hasattr(self._canvas, "overlay_transformed"):
                 self._canvas.overlay_transformed.emit(self._ov, self._before_snap)
+
+        if self._ov.get("type") == "highlight":
+            set_highlight_opacity(final_op)
+            self._canvas._highlight_opacity = final_op
+            tab = _find_tab_editar(self._canvas)
+            if tab is not None and hasattr(tab, "sync_highlight_opacity"):
+                tab.sync_highlight_opacity(final_op)
+
         self._canvas.overlay_changed.emit()
         self._canvas.refresh_pages({self._ov.get("page", 0)})
         self._canvas.update()

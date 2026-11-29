@@ -1,5 +1,4 @@
 
-
 # app/editor/tab_actions_selection.py
 """Selection editing, mouse point hits, stroke events, and text/highlight extraction for TabEditar."""
 
@@ -24,7 +23,7 @@ from app.editor.tab_constants import (
     _MODE_SIGNATURE,
     _MODE_TEXT,
 )
-from app.i18n import t
+from app.i18n import get_highlight_opacity, t
 
 if TYPE_CHECKING:
     from app.editor.canvas import PdfEditCanvas
@@ -67,6 +66,9 @@ class TabSelectionActionsMixin(_Base):
         def _current_text_effects(self) -> dict[str, Any]: ...
         def _on_overlay_committed(self, edit: dict) -> None: ...
         def _on_overlay_transformed(self, edit: dict, before_snap: dict) -> None: ...
+
+    def _current_hi_opacity(self) -> float:
+        return max(0.05, min(1.0, float(getattr(self._canvas, "_highlight_opacity", get_highlight_opacity()))))
 
     def _on_draw_color_changed(self, _color_tuple):
         self._canvas.set_draw_mode(
@@ -272,7 +274,8 @@ class TabSelectionActionsMixin(_Base):
             "page": page_idx,
             "rect": pdf_rect,
             "rects": line_rects if line_rects else None,
-            "color": hi_color
+            "color": hi_color,
+            "opacity": self._current_hi_opacity(),
         })
         if hasattr(self, "_sync_thumbnails"):
             self._sync_thumbnails({page_idx})
@@ -282,6 +285,7 @@ class TabSelectionActionsMixin(_Base):
         hi_color = getattr(self._canvas, "_highlight_color", None)
         if hi_color is None:
             hi_color = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
+        hi_op = self._current_hi_opacity()
         affected_pages: set[int] = set()
         for page_idx, rect_list in sorted(rects_by_page.items()):
             if not rect_list:
@@ -295,6 +299,7 @@ class TabSelectionActionsMixin(_Base):
                 "rect": union_r,
                 "rects": rect_list,
                 "color": hi_color,
+                "opacity": hi_op,
             })
             affected_pages.add(page_idx)
         if affected_pages:
@@ -313,6 +318,7 @@ class TabSelectionActionsMixin(_Base):
             hi_color = getattr(self._canvas, "_highlight_color", None)
             if hi_color is None:
                 hi_color = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
+            hi_op = self._current_hi_opacity()
 
             if mode == _MODE_HIGHLIGHT:
                 doc = self._canvas._doc
@@ -342,14 +348,16 @@ class TabSelectionActionsMixin(_Base):
                     "page": page_idx,
                     "rect": pdf_rect,
                     "rects": line_rects if line_rects else None,
-                    "color": hi_color
+                    "color": hi_color,
+                    "opacity": hi_op,
                 })
             else:
                 self._add({
                     "type": "highlight",
                     "page": page_idx,
                     "rect": pdf_rect,
-                    "color": hi_color
+                    "color": hi_color,
+                    "opacity": hi_op,
                 })
             if hasattr(self, "_sync_thumbnails"):
                 self._sync_thumbnails({page_idx})
@@ -552,6 +560,7 @@ class TabSelectionActionsMixin(_Base):
             hi_col = getattr(self._canvas, "_highlight_color", None)
             if hi_col is None:
                 hi_col = self._hi_color.color_tuple() if hasattr(self, "_hi_color") else (1.0, 1.0, 0.0)
+            hi_op = self._current_hi_opacity()
             lines = self._canvas.get_page_lines(page_idx)
             if lines:
                 from app.viewer.canvas_selection_engine import find_char_at
@@ -577,6 +586,7 @@ class TabSelectionActionsMixin(_Base):
                                 "page": page_idx,
                                 "rect": word_r,
                                 "color": hi_col,
+                                "opacity": hi_op,
                             })
                             if hasattr(self, "_sync_thumbnails"):
                                 self._sync_thumbnails({page_idx})
@@ -591,6 +601,7 @@ class TabSelectionActionsMixin(_Base):
                     "page": page_idx,
                     "rect": bb,
                     "color": hi_col,
+                    "opacity": hi_op,
                 })
                 if hasattr(self, "_sync_thumbnails"):
                     self._sync_thumbnails({page_idx})

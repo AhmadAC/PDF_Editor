@@ -312,7 +312,8 @@ def _flatten_active_edits(
             c_copy["_z_back"] = True
         if not parent_visible:
             c_copy["_visible"] = False
-        c_copy["opacity"] = max(0.0, min(1.0, float(c_copy.get("opacity", 1.0)) * parent_op))
+        default_op = 0.45 if c_copy.get("type") == "highlight" else 1.0
+        c_copy["opacity"] = max(0.0, min(1.0, float(c_copy.get("opacity", default_op)) * parent_op))
         flat.append(c_copy)
     return flat
 
@@ -466,7 +467,8 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
         etype = e.get("type")
         p_idx = min(len(doc) - 1, max(0, e.get("page", 0)))
         pg = doc[p_idx]
-        op = max(0.0, min(1.0, float(e.get("opacity", 1.0))))
+        default_op = 0.45 if etype == "highlight" else 1.0
+        op = max(0.0, min(1.0, float(e.get("opacity", default_op))))
         overlay_flag = not bool(e.get("_z_back", False))
         rot = int(e.get("rotation", 0)) % 360
         flip_h = bool(e.get("flip_h", False))
@@ -651,7 +653,7 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
             col = tuple(float(x) for x in stroke_color[:3]) if isinstance(stroke_color, (list, tuple)) and len(stroke_color) >= 3 else (1.0, 1.0, 0.0)
             rects = e.get("rects")
             target_rects = [fitz.Rect(r) for r in rects] if rects else ([fitz.Rect(e["rect"])] if "rect" in e else [])
-            fill_alpha = max(0.05, min(1.0, 0.45 * op))
+            fill_alpha = max(0.02, min(1.0, op))
             for r_item in target_rects:
                 vis_r = fitz.Rect(
                     pg.rect.x0 + r_item.x0,
@@ -712,3 +714,5 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
         except Exception:
             _log.exception("subset_fonts after text edit failed")
     return result
+
+

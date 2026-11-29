@@ -1,4 +1,5 @@
 
+
 # app/viewer/canvas_painter.py
 """PDF_Editor – CanvasPainter for _SelectCanvas: renders pages, highlights, notes, crop/number previews, and signatures."""
 
@@ -235,11 +236,12 @@ class CanvasPainter:
                     if drag_rf.height() < 1.0:
                         drag_rf.setHeight(1.0)
                     hi_c = getattr(canvas, "_rect_hi_color", (1.0, 1.0, 0.0))
+                    hi_op = max(0.05, min(1.0, float(getattr(canvas, "_rect_hi_opacity", 0.45))))
                     r_c = int(hi_c[0] * 255)
                     g_c = int(hi_c[1] * 255)
                     b_c = int(hi_c[2] * 255)
                     p.setPen(QPen(QColor(r_c, g_c, b_c, 230), 1.5, Qt.PenStyle.SolidLine))
-                    p.setBrush(QColor(r_c, g_c, b_c, 90))
+                    p.setBrush(QColor(r_c, g_c, b_c, int(round(255 * hi_op))))
                     p.drawRect(drag_rf)
 
             # 8. Render live page-numbers preview
@@ -349,5 +351,3 @@ class CanvasPainter:
         finally:
             if owns_painter:
                 p.end()
-
-

@@ -1,3 +1,4 @@
+
 # app/i18n.py
 
 """PDF_Editor – Internationalization (i18n) module."""
@@ -282,6 +283,23 @@ def _save_config_language(lang: str):
     _update_config(lambda cfg: cfg.__setitem__("language", lang))
 
 
+def get_highlight_opacity() -> float:
+    """Return the persisted highlight opacity in [0.05, 1.0], defaulting to 0.45."""
+    try:
+        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+            val = json.load(f).get("highlight_opacity", 0.45)
+        return max(0.05, min(1.0, float(val)))
+    except Exception:
+        return 0.45
+
+
+def set_highlight_opacity(opacity: float) -> None:
+    """Persist the highlight opacity preference in [0.05, 1.0] across restarts."""
+    clamped = round(max(0.05, min(1.0, float(opacity))), 4)
+    with contextlib.suppress(Exception):
+        _update_config(lambda cfg: cfg.__setitem__("highlight_opacity", clamped))
+
+
 def init():
     """Initialize i18n: load translations and set language."""
     global _LANG
@@ -512,3 +530,5 @@ def clear_saved_signature():
 
 
 init()
+
+
