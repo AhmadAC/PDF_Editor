@@ -301,8 +301,6 @@ class PanelPageOpsMixin(_Base):
             pass
 
     def _on_thumbnail_action(self, action: str, pages_arg: object) -> None:
-        from app.rot_debug import rdbg
-        rdbg('VIEWER thumbnail action', f"action={action} arg={pages_arg}", stack=(action.startswith('rotate')))
         if action == "fit_sidebar_width":
             if isinstance(pages_arg, (int, float)):
                 self._set_sidebar_width(int(pages_arg))
@@ -548,8 +546,6 @@ class PanelPageOpsMixin(_Base):
         )
 
     def _rotate_pages(self, pages: list[int], delta: int) -> None:
-        from app.rot_debug import rdbg
-        rdbg('VIEWER _rotate_pages CALLED', f"pages={pages} delta={delta}", stack=True)
         try:
             doc = fitz.open(self._current_path)
             if self._pdf_password and doc.needs_pass:

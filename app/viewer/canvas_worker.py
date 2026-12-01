@@ -39,11 +39,9 @@ def extract_page_lines(page, rx0: float = 0.0, ry0: float = 0.0) -> list[dict]:
     Applies page.rotation_matrix to map unrotated PyMuPDF text into the visual screen space."""
     rot = page.rotation
     rot_mat = page.rotation_matrix
-    print(f"[DEBUG] extract_page_lines started for page {page.number} (rotation={rot}, rect={page.rect})")
     try:
         words = page.get_text("words")
     except Exception as e:
-        print(f"[DEBUG] get_text failed: {e}")
         words = []
 
     if not words:
@@ -125,10 +123,6 @@ def extract_page_lines(page, rx0: float = 0.0, ry0: float = 0.0) -> list[dict]:
             "text": "".join(c[4] for c in chars),
         })
 
-    print(f"[DEBUG] extract_page_lines produced {len(lines_raw)} lines for page {page.number}")
-    if lines_raw:
-        sample = lines_raw[0]
-        print(f"[DEBUG] Sample line 0: bbox={sample['bbox']} (w={sample['bbox'][2]-sample['bbox'][0]:.1f}, h={sample['bbox'][3]-sample['bbox'][1]:.1f}) text={sample['text'][:30]!r}")
     return lines_raw
 
 

@@ -117,8 +117,6 @@ class CanvasPressReleaseMixin:
         pos = e.position().toPoint()
         c.setFocus()
         self._started_untouched_drag = False
-        from app.rot_debug import rdbg, describe_editor_canvas
-        rdbg('editor PRESS', f"btn={e.button().name if hasattr(e.button(), 'name') else e.button()} pos=({pos.x()},{pos.y()}) page_at_pos={c._page_and_local(pos.x(), pos.y())[0]} {describe_editor_canvas(c)}")
 
         if c._placing_signature:
             if e.button() == Qt.MouseButton.RightButton:
@@ -321,21 +319,9 @@ class CanvasPressReleaseMixin:
         c._drag_end = None
         c._drag_rect = None
         c._hi_sel_rects = {}
-        if getattr(c, "_highlight_mode", False) and not getattr(c, "_highlight_text_mode", False):
-            p_idx, lx, ly = c._page_and_local(pos.x(), pos.y())
-            yo, pw, ph = c._page_offsets[p_idx] if 0 <= p_idx < len(c._page_offsets) else (0, 0, 0)
-            z_dbg = c._zoom or 1.0
-            print(
-                f"[DEBUG HighlightRect:Editor] PRESS pos=({pos.x()}, {pos.y()}) "
-                f"page_idx={p_idx} zoom={z_dbg:.4f} offset=(yo={yo}, pw={pw}, ph={ph}) "
-                f"pdf_pt=({lx / z_dbg:.2f}, {ly / z_dbg:.2f})",
-                flush=True,
-            )
 
     def handle_mouse_release(self, e) -> None:
         c = self.canvas
-        from app.rot_debug import rdbg, describe_editor_canvas
-        rdbg('editor RELEASE', f"btn={e.button().name if hasattr(e.button(), 'name') else e.button()} {describe_editor_canvas(c)}")
         is_add_text = bool(
             getattr(c, "_text_mode", False) and getattr(c, "_text_submode", "edit") == "add"
         )
@@ -425,14 +411,6 @@ class CanvasPressReleaseMixin:
                 c._page_idx = p_idx
                 pdf_rect = c._rect_to_pdf(p_idx, local_rf, min_pt=0.0)
                 if pdf_rect is not None:
-                    print(
-                        f"[DEBUG HighlightRect:Editor] RELEASE page={p_idx} zoom={c._zoom:.4f} "
-                        f"start=({c._drag_start.x()}, {c._drag_start.y()}) end=({pos.x()}, {pos.y()}) "
-                        f"rf=({rf.left():.1f}, {rf.top():.1f}, {rf.right():.1f}, {rf.bottom():.1f}) "
-                        f"inter=({inter.left():.1f}, {inter.top():.1f}, {inter.right():.1f}, {inter.bottom():.1f}) "
-                        f"pdf_rect={pdf_rect}",
-                        flush=True,
-                    )
                     c.rect_selected.emit(p_idx, pdf_rect)
                     emitted_any = True
             if not emitted_any:
@@ -447,12 +425,6 @@ class CanvasPressReleaseMixin:
                     c._page_idx = page_idx
                     pdf_rect = c._rect_to_pdf(page_idx, local_rf, min_pt=0.0)
                     if pdf_rect is not None:
-                        print(
-                            f"[DEBUG HighlightRect:Editor] RELEASE(clamped) page={page_idx} zoom={c._zoom:.4f} "
-                            f"rf=({rf.left():.1f}, {rf.top():.1f}, {rf.right():.1f}, {rf.bottom():.1f}) "
-                            f"pdf_rect={pdf_rect}",
-                            flush=True,
-                        )
                         c.rect_selected.emit(page_idx, pdf_rect)
 
             c._drag_start = None

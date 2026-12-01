@@ -7,7 +7,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import traceback
 
 from PySide6.QtCore import QStandardPaths, QThread, Signal
 from PySide6.QtGui import QImage
@@ -117,7 +116,6 @@ class ThumbnailWorker(QThread):
             try:
                 doc = fitz.open(self._doc_path)
             except Exception as exc:
-                print(f"[DEBUG] ThumbnailWorker: failed to open {self._doc_path}: {exc}", flush=True)
                 _log.warning("ThumbnailWorker: failed to open %r: %s", self._doc_path, exc)
                 return
             if self._password and doc.needs_pass:
@@ -138,7 +136,6 @@ class ThumbnailWorker(QThread):
                 try:
                     edits = self._page_edits.get(src_idx)
                     if edits:
-                        print(f"[DEBUG] ThumbnailWorker: page {src_idx + 1} has {len(edits)} live pending edit(s) — applying to thumbnail clone", flush=True)
                         from app.editor.apply_edits import apply_pending_edits
                         tmp_doc = fitz.open()
                         tmp_doc.insert_pdf(doc, from_page=src_idx, to_page=src_idx)
@@ -158,8 +155,6 @@ class ThumbnailWorker(QThread):
                             page.set_cropbox(crop_rect)
 
                     rot = self._rotations.get(src_idx, 0) % 360
-                    from app.rot_debug import rdbg
-                    rdbg('thumbnail render', f"page={src_idx} page.rotation={page.rotation} user_rot={rot} rect={page.rect.width:.0f}x{page.rect.height:.0f} live_edits={len(edits) if edits else 0}")
 
                     rect = page.rect
                     eff_w = rect.height if rot in (90, 270) else rect.width
@@ -186,19 +181,16 @@ class ThumbnailWorker(QThread):
                     ).copy()
                     img.setDevicePixelRatio(self._dpr)
                     rendered += 1
-                    print(f"[DEBUG] ThumbnailWorker: generated thumbnail QImage for page {src_idx + 1} (size {img.width()}x{img.height()})", flush=True)
                     self.thumbnail_ready.emit(pos, img, self._epoch)
                 except Exception as exc:
-                    print(f"[DEBUG] ThumbnailWorker: render error on page {src_idx + 1}: {exc}\n{traceback.format_exc()}", flush=True)
-                    _log.warning("ThumbnailWorker: failed to render pos %d: %s", pos + 1, exc)
+                    _log.warning("ThumbnailWorker: failed to render pos %d: %s", pos + 1, exc, exc_info=True)
                     continue
                 finally:
                     if tmp_doc is not None:
                         with contextlib.suppress(Exception):
                             tmp_doc.close()
         except Exception as exc:
-            print(f"[DEBUG] ThumbnailWorker: fatal worker error: {exc}\n{traceback.format_exc()}", flush=True)
-            _log.error("ThumbnailWorker: fatal error, no thumbnails produced: %s", exc)
+            _log.error("ThumbnailWorker: fatal error, no thumbnails produced: %s", exc, exc_info=True)
         finally:
             if doc is not None:
                 with contextlib.suppress(Exception):

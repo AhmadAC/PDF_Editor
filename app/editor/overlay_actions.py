@@ -270,8 +270,6 @@ class OverlayActionsMixin:
     def rotate_overlay(self, idx: int, delta_deg: int) -> None:
         """Rotate overlay idx by delta_deg (90, -90/270, 180) clockwise."""
         c = self.canvas
-        from app.rot_debug import rdbg
-        rdbg('OVERLAY rotate_overlay', f"idx={idx} delta={delta_deg} type={c._overlays[idx].get('type') if 0 <= idx < len(c._overlays) else None} existing_rotation={c._overlays[idx].get('rotation') if 0 <= idx < len(c._overlays) else None}", stack=True)
         if not (0 <= idx < len(c._overlays)):
             return
         ov = c._overlays[idx]

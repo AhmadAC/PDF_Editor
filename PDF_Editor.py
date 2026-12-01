@@ -30,11 +30,6 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from PySide6.QtCore import Qt
 
-try:
-    from app.rot_debug import install_rotation_tracer
-    install_rotation_tracer()
-except Exception as _rot_exc:  # debugging aid only
-    print(f"[ROTDBG] tracer not installed: {_rot_exc}", flush=True)
 from PySide6.QtGui import QIcon, QImageReader
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -295,6 +290,12 @@ def main():
     dark = _load_dark_pref()
     app.setPalette(_make_palette(dark))
     app.setStyleSheet(STYLE if dark else STYLE_LIGHT)
+
+    try:
+        from app.recovery import purge_old_recovery
+        purge_old_recovery()
+    except Exception:
+        pass
 
     window = MainWindow()
     if icon_file:

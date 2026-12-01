@@ -23,8 +23,6 @@ class TabOverlayActionsMixin(_Base):
         def _sync_thumbnails(self, affected_pages: set[int] | list[int] | None = None) -> None: ...
 
     def _on_text_edit_committed(self, page_idx: int, edit: dict):
-        from app.rot_debug import rdbg, describe_editor_canvas
-        rdbg('tab _on_text_edit_committed', f"page={page_idx} type={edit.get('type')} keys={sorted(edit.keys())} rotation_key={edit.get('rotation')} {describe_editor_canvas(self._canvas)}")
         self._add(edit)
         if hasattr(self, "_sync_thumbnails"):
             self._sync_thumbnails({page_idx})

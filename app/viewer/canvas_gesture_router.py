@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 from typing import TYPE_CHECKING, Any
 
 import fitz
@@ -117,8 +118,6 @@ class CanvasGestureRouter:
         pos = e.position().toPoint()
         page_idx = c.page_at_y(pos.y())
         c._active_page_idx = page_idx
-        from app.rot_debug import rdbg, doc_rotations
-        rdbg('VIEWER PRESS', f"btn={e.button()} pos=({pos.x()},{pos.y()}) page={page_idx} zoom={c._zoom:.3f} user_rotations={c._page_rotations} {doc_rotations(c._doc)}")
 
         # 1. Placing Signature from cursor
         if c._placing_signature:
@@ -413,12 +412,6 @@ class CanvasGestureRouter:
 
                                 vis_r = fitz.Rect(rx0, ry0, rx1, ry1)
                                 _draw_highlight_quad(page, vis_r, col, hi_opacity)
-
-                                print(
-                                    f"[DEBUG HighlightRect:Viewer] COMMIT page_idx={p_idx} src_page={src_idx} "
-                                    f"vis_r={vis_r} page_rot={page.rotation} color={col} opacity={hi_opacity}",
-                                    flush=True,
-                                )
                             finally:
                                 if user_rot:
                                     page.set_rotation(orig_rot)
@@ -431,7 +424,7 @@ class CanvasGestureRouter:
                         if parent and hasattr(parent, "_save_and_reload"):
                             parent._save_and_reload(doc, target_page=first_view_p)
                     except Exception as exc:
-                        print(f"[DEBUG HighlightRect:Viewer] ERROR: {exc}", flush=True)
+                        logging.getLogger(__name__).exception("Highlight rectangle commit failed: %s", exc)
             c.update()
             e.accept()
             return

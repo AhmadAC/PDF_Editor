@@ -103,7 +103,6 @@ class ThumbnailRenderMixin:
         if not changed_rows:
             return
 
-        print(f"[DEBUG] ThumbnailPanel.set_page_edits: changed_src={changed_src}, changed_rows={changed_rows}, total_cached={len(self._model._cache)}", flush=True)
         self._stop_all_workers()
         self._epoch += 1
         self._inflight.clear()
@@ -233,7 +232,6 @@ class ThumbnailRenderMixin:
             if p not in self._inflight
             and (not self._model.has_pixmap(p) or p in self._stale_rows)
         ]
-        print(f"[DEBUG] ThumbnailPanel._render_visible: want={want}, missing={missing}, inflight={self._inflight}", flush=True)
         if not missing:
             return
         self._inflight.update(missing)
@@ -250,7 +248,6 @@ class ThumbnailRenderMixin:
             dpr = 1.0
         tw = int(DEFAULT_THUMB_WIDTH * self._thumb_scale)
         th = int(DEFAULT_THUMB_HEIGHT * self._thumb_scale)
-        print(f"[DEBUG] ThumbnailPanel._start_worker: starting worker for pages={[p + 1 for p in page_indices]}, epoch={self._epoch}, scale={self._thumb_scale}", flush=True)
         worker = ThumbnailWorker(
             self._doc_path,
             page_indices,
@@ -283,14 +280,12 @@ class ThumbnailRenderMixin:
     @Slot(int, QImage, int)
     def _on_image_ready(self, page_idx: int, img: QImage, epoch: int) -> None:
         if epoch != self._epoch:
-            print(f"[DEBUG] ThumbnailPanel._on_image_ready: dropped stale thumbnail for page {page_idx + 1} (epoch {epoch} != {self._epoch})", flush=True)
             return
         self._inflight.discard(page_idx)
         self._stale_rows.discard(page_idx)
         pix = QPixmap.fromImage(img)
         pix.setDevicePixelRatio(img.devicePixelRatio())
         self._model.cache_pixmap(page_idx, pix)
-        print(f"[DEBUG] ThumbnailPanel._on_image_ready: thumbnail updated for page {page_idx + 1} (pixmap size={pix.size()})", flush=True)
 
     @Slot(int, str)
     def _on_render_failed(self, epoch: int, reason: str) -> None:
@@ -299,7 +294,6 @@ class ThumbnailRenderMixin:
             self._release_inflight_for(worker)
         if epoch != self._epoch:
             return
-        print(f"[DEBUG] ThumbnailPanel._on_render_failed: {reason}", flush=True)
         _log.warning(
             "Thumbnail rendering failed for %r: %s",
             self._doc_path,

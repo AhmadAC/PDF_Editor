@@ -132,8 +132,6 @@ class CanvasViewMixin(_Base):
         self._path = path
         self._password = password
         self._page_idx = max(0, initial_page)
-        from app.rot_debug import rdbg, doc_rotations
-        rdbg('editor canvas LOAD', f"path={path} {doc_rotations(doc)}", stack=True)
         self._zoom_factor = initial_zoom_factor if initial_zoom_factor is not None else 1.0
         self._gen += 1
         self._pending.clear()

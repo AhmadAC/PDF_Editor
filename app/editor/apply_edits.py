@@ -404,12 +404,7 @@ def _resolve_fitz_font(fitz, font_req: str, is_bold: bool, is_italic: bool):
 
 
 def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
-    from app.rot_debug import rdbg, doc_rotations
-    rdbg('apply_pending_edits BEFORE', f"{len(pending)} edits {doc_rotations(doc)}", stack=True)
-    try:
-        return _apply_pending_edits_impl(doc, pending, warn_fn=warn_fn)
-    finally:
-        rdbg('apply_pending_edits AFTER', doc_rotations(doc))
+    return _apply_pending_edits_impl(doc, pending, warn_fn=warn_fn)
 
 
 def _apply_pending_edits_impl(doc, pending, *, warn_fn=None) -> ApplyResult:

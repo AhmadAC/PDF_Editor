@@ -3,8 +3,7 @@
 
 from __future__ import annotations
 
-import sys
-import traceback
+import logging
 from typing import Any
 
 from PySide6.QtCore import QEvent, QSize, Qt
@@ -192,7 +191,6 @@ class CommandPalette(QDialog):
         action = cmd.get("action")
         name = cmd.get("name", "Unknown")
 
-        print(f"[DEBUG CommandPalette] Executing command: '{name}'", flush=True)
         self.accept()
 
         try:
@@ -201,8 +199,7 @@ class CommandPalette(QDialog):
             elif callable(action):
                 action()
         except Exception as exc:
-            err = traceback.format_exc()
-            print(f"[DEBUG CommandPalette] Error executing '{name}': {exc}\n{err}", file=sys.stderr, flush=True)
+            logging.getLogger(__name__).exception("Command palette: error executing %r", name)
             QMessageBox.critical(self.parentWidget(), "Command Error", f"Failed to execute '{name}':\n{exc}")
 
     def eventFilter(self, watched, event):

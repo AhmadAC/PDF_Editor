@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import fitz
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 
 from app.editor.canvas_events_helpers import (
     _find_tab_editar,
@@ -219,20 +219,6 @@ class CanvasMoveKeyMixin:
             c._drag_end = pos
             if getattr(c, "_highlight_text_mode", False):
                 c._hi_sel_rects = c.compute_text_highlight_rects(c._drag_start, pos)
-            elif getattr(c, "_highlight_mode", False):
-                drag_rf = QRectF(QPointF(c._drag_start), QPointF(pos)).normalized()
-                p_idx, _, _ = c._page_and_local(drag_rf.center().x(), drag_rf.center().y())
-                yo, pw, ph = c._page_offsets[p_idx] if 0 <= p_idx < len(c._page_offsets) else (0, 0, 0)
-                z_dbg = c._zoom or 1.0
-                print(
-                    f"[DEBUG HighlightRect:Editor] MOVE start=({c._drag_start.x()}, {c._drag_start.y()}) "
-                    f"cur=({pos.x()}, {pos.y()}) "
-                    f"screen_rect=({drag_rf.left():.1f}, {drag_rf.top():.1f}, {drag_rf.right():.1f}, {drag_rf.bottom():.1f}) "
-                    f"page_idx={p_idx} zoom={z_dbg:.4f} "
-                    f"local_pdf=({drag_rf.left() / z_dbg:.2f}, {(drag_rf.top() - yo) / z_dbg:.2f}, "
-                    f"{drag_rf.right() / z_dbg:.2f}, {(drag_rf.bottom() - yo) / z_dbg:.2f})",
-                    flush=True,
-                )
             c._drag_rect = QRect(c._drag_start, pos).normalized()
             c.update()
 
@@ -240,8 +226,6 @@ class CanvasMoveKeyMixin:
         c = self.canvas
         key = e.key()
         modifiers = e.modifiers()
-        from app.rot_debug import rdbg
-        rdbg('editor KEY', f"key={key} text={e.text()!r} mods={int(modifiers.value) if hasattr(modifiers, 'value') else modifiers}")
 
         if (modifiers & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_R and not (
             modifiers & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)

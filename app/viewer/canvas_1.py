@@ -211,8 +211,6 @@ class _SelectCanvas(QWidget):
         self.update()
 
     def set_page_rotations(self, rotations: dict[int, int]):
-        from app.rot_debug import rdbg
-        rdbg('VIEWER set_page_rotations', f"{rotations}", stack=True)
         self._page_rotations = dict(rotations)
         self._invalidate_and_relayout(preserve_pixmaps=False)
 

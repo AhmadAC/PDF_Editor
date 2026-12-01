@@ -351,11 +351,6 @@ class TabSelectionActionsMixin(_Base):
                     "opacity": hi_op,
                 })
             else:
-                print(
-                    f"[DEBUG HighlightRect:EditorTab] ADD_OVERLAY page={page_idx} "
-                    f"rect={pdf_rect} color={hi_color} opacity={hi_op:.2f}",
-                    flush=True,
-                )
                 self._add({
                     "type": "highlight",
                     "page": page_idx,

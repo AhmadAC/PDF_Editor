@@ -97,8 +97,6 @@ def render_single_page_pixmap(
         else:
             page = src_doc[page_idx]
 
-        from app.rot_debug import rdbg
-        rdbg('editor render_single_page', f"page={page_idx} src_rot={src_doc[page_idx].rotation} src_rect={src_doc[page_idx].rect.width:.0f}x{src_doc[page_idx].rect.height:.0f} used_rot={page.rotation} used_rect={page.rect.width:.0f}x{page.rect.height:.0f} cloned={bool(page_ops)} ops={len(page_ops or [])}")
         rz = zoom * dpr
         max_d = max(page.rect.width, page.rect.height)
         if max_d * rz > _MAX_RENDER_DIM:

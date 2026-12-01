@@ -932,49 +932,15 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
         super().keyPressEvent(event)
 
     def closeEvent(self, event):
-        for v in self._viewers:
-            if self._viewer_has_unsaved(v):
-                ans = QMessageBox.question(
-                    self, t("msg.warning"), t("pipeline.unsaved_prompt"),
-                    QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-                    QMessageBox.StandardButton.Cancel
-                )
-                if ans == QMessageBox.StandardButton.Cancel:
-                    event.ignore()
-                    return
-                if ans == QMessageBox.StandardButton.Save:
-                    self._save_pipeline(prompt_dialog=False)
-                break
-        edit_idx = self._edit_tool_idx()
-        if edit_idx >= 0:
-            edit_w: Any = self.stack.widget(edit_idx)
-            if edit_w and not isinstance(edit_w, _LazyPlaceholderWidget):
-                has_cur_dirty = bool(
-                    getattr(edit_w, "_user_pending", None)
-                    or (hasattr(edit_w, "_history") and edit_w._history.has_page_ops())
-                )
-                dirty_cached = [
-                    st_path for st_path, st in getattr(edit_w, "_doc_states", {}).items()
-                    if _has_dirty_user_pending(st.get("pending", []))
-                    or any(act.get("kind") == "page_doc" for act in st.get("undo_stack", []))
-                ]
-                if has_cur_dirty or dirty_cached:
-                    ans = QMessageBox.question(
-                        self, t("msg.warning"), t("pipeline.unsaved_prompt"),
-                        QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-                        QMessageBox.StandardButton.Cancel
-                    )
-                    if ans == QMessageBox.StandardButton.Cancel:
-                        event.ignore()
-                        return
-                    if ans == QMessageBox.StandardButton.Save:
-                        if has_cur_dirty:
-                            edit_w._run()
-                        for st_path in dirty_cached:
-                            if os.path.isfile(st_path) and os.path.abspath(st_path) != os.path.abspath(getattr(edit_w, "_doc_path", "") or ""):
-                                edit_w.auto_load(st_path)
-                                if getattr(edit_w, "_user_pending", None) or (hasattr(edit_w, "_history") and edit_w._history.has_page_ops()):
-                                    edit_w._run()
+        # No "save changes?" dialog: unsaved work is written to 0_Recovery/unsaved-<m>-<d>-<yyyy>.pdf
+        # and recovery files older than a week are deleted (see app/recovery.py).
+        try:
+            from app.recovery import purge_old_recovery, save_session_to_recovery
+            save_session_to_recovery(self)
+            purge_old_recovery()
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Recovery save failed while closing")
         if getattr(self, "_split_active", False):
             self.unsplit_screen()
         for v in list(self._viewers):

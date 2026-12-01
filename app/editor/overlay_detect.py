@@ -610,8 +610,6 @@ class OverlayDetectorMixin:
         ov = self._materialize_cluster(c._doc, page, page_idx, chosen_cluster)
         if ov is not None:
             c._overlays.append(ov)
-            from app.rot_debug import rdbg
-            rdbg('MATERIALIZED existing page graphic as overlay', f"page={page_idx} type={ov.get('type')} rect={ov.get('rect')} kinds={kinds} page_rot={page.rotation}", stack=True)
         return ov
 
     def detect_existing_media_at(self, page_idx: int, pdf_pt: fitz.Point) -> dict | None:

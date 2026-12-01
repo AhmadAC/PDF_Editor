@@ -78,8 +78,6 @@ class CanvasContextMenuMixin:
         c = self.canvas
         pos = e.pos()
         tab = _find_tab_editar(c)
-        from app.rot_debug import rdbg, describe_editor_canvas
-        rdbg('editor CONTEXT MENU', f"pos=({pos.x()},{pos.y()}) {describe_editor_canvas(c)}", stack=True)
 
         if getattr(c, "_suppress_next_context_menu", False):
             c._suppress_next_context_menu = False
