@@ -188,12 +188,6 @@ class _SelectCanvas(QWidget):
         self._rect_hi_color = color
         if opacity is not None:
             self._rect_hi_opacity = max(0.05, min(1.0, float(opacity)))
-        print(
-            f"[DEBUG HighlightRect:Viewer] set_rect_highlight_mode active={active} "
-            f"color={self._rect_hi_color} opacity={self._rect_hi_opacity:.2f} "
-            f"zoom={self._zoom:.4f} zoom_factor={self._zoom_factor:.4f}",
-            flush=True,
-        )
         if active:
             self._crop_mode = False
             self.setCursor(Qt.CursorShape.CrossCursor)

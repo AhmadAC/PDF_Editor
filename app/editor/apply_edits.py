@@ -28,6 +28,28 @@ class ApplyResult:
     embedded_font: bool = False
 
 
+def _map_visual_to_page_rect(page: fitz.Page, vis_r: fitz.Rect) -> fitz.Rect:
+    """Map a rectangle from visual display space (relative to page.rect, top-left at (0,0))
+    to the native PDF page stream coordinates, taking into account CropBox and rotation."""
+    cb = page.cropbox
+    rot = page.rotation % 360
+
+    if rot == 90:
+        p1 = fitz.Point(cb.x0 + vis_r.y0, cb.y1 - vis_r.x1)
+        p2 = fitz.Point(cb.x0 + vis_r.y1, cb.y1 - vis_r.x0)
+    elif rot == 180:
+        p1 = fitz.Point(cb.x1 - vis_r.x1, cb.y0 + vis_r.y0)
+        p2 = fitz.Point(cb.x1 - vis_r.x0, cb.y0 + vis_r.y1)
+    elif rot == 270:
+        p1 = fitz.Point(cb.x1 - vis_r.y1, cb.y0 + vis_r.x0)
+        p2 = fitz.Point(cb.x1 - vis_r.y0, cb.y0 + vis_r.x1)
+    else:
+        p1 = fitz.Point(cb.x0 + vis_r.x0, cb.y1 - vis_r.y1)
+        p2 = fitz.Point(cb.x0 + vis_r.x1, cb.y1 - vis_r.y0)
+
+    return fitz.Rect(p1, p2).normalize()
+
+
 def _scale_drawing_pt(pt: tuple[float, float], orig_r, new_r) -> tuple[float, float]:
     sx = (new_r.width / orig_r.width) if orig_r.width > 1e-3 else 1.0
     sy = (new_r.height / orig_r.height) if orig_r.height > 1e-3 else 1.0
@@ -655,10 +677,7 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
             target_rects = [fitz.Rect(r) for r in rects] if rects else ([fitz.Rect(e["rect"])] if "rect" in e else [])
             fill_alpha = max(0.02, min(1.0, op))
             for r_item in target_rects:
-                inv_trans = ~pg.transformation_matrix
-                tl = fitz.Point(r_item.x0, r_item.y0) * inv_trans
-                br = fitz.Point(r_item.x1, r_item.y1) * inv_trans
-                draw_r = fitz.Rect(tl, br).normalize()
+                draw_r = _map_visual_to_page_rect(pg, fitz.Rect(r_item))
                 shape = pg.new_shape()
                 shape.draw_rect(draw_r)
                 shape.finish(
@@ -668,15 +687,6 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
                     stroke_opacity=0.0,
                 )
                 shape.commit(overlay=True)
-
-                reprojected_vis = (draw_r * pg.transformation_matrix).normalize()
-                print(
-                    f"[DEBUG HighlightRect:ApplyEdits] page={p_idx} r_item={r_item} "
-                    f"pg_rot={pg.rotation} pg_rect={pg.rect} inv_trans={inv_trans} "
-                    f"draw_r={draw_r} reprojected_vis={reprojected_vis} "
-                    f"color={col} opacity={fill_alpha}",
-                    flush=True,
-                )
 
         elif etype == "note":
             pg.add_text_annot(e["point"], e["text"])

@@ -56,21 +56,25 @@ PRESET_COLORS = [
 ]
 
 
-def _unrotated_to_shape_rect(page: fitz.Page, draw_rect: fitz.Rect) -> fitz.Rect:
-    """Compensate for PyMuPDF Shape writing relative to MediaBox origin with CropBox height
-    when page.cropbox != page.mediabox."""
+def _map_visual_to_page_rect(page: fitz.Page, vis_r: fitz.Rect) -> fitz.Rect:
+    """Map a rectangle from rotated visual display space to the native PDF page stream coordinates."""
     cb = page.cropbox
-    mb = page.mediabox
-    dx = float(cb.x0 - mb.x0)
-    dy = -float(mb.y1 - cb.y1)
-    if abs(dx) < 1e-4 and abs(dy) < 1e-4:
-        return draw_rect
-    return fitz.Rect(
-        draw_rect.x0 + dx,
-        draw_rect.y0 + dy,
-        draw_rect.x1 + dx,
-        draw_rect.y1 + dy,
-    )
+    rot = page.rotation % 360
+
+    if rot == 90:
+        p1 = fitz.Point(cb.x0 + vis_r.y0, cb.y1 - vis_r.x1)
+        p2 = fitz.Point(cb.x0 + vis_r.y1, cb.y1 - vis_r.x0)
+    elif rot == 180:
+        p1 = fitz.Point(cb.x1 - vis_r.x1, cb.y0 + vis_r.y0)
+        p2 = fitz.Point(cb.x1 - vis_r.x0, cb.y0 + vis_r.y1)
+    elif rot == 270:
+        p1 = fitz.Point(cb.x1 - vis_r.y1, cb.y0 + vis_r.x0)
+        p2 = fitz.Point(cb.x1 - vis_r.y0, cb.y0 + vis_r.x1)
+    else:
+        p1 = fitz.Point(cb.x0 + vis_r.x0, cb.y1 - vis_r.y1)
+        p2 = fitz.Point(cb.x0 + vis_r.x1, cb.y1 - vis_r.y0)
+
+    return fitz.Rect(p1, p2).normalize()
 
 
 def make_circular_color_icon(color_hex: str, size: int = 16) -> QIcon:
@@ -270,20 +274,10 @@ class CanvasActionMenuBuilder:
             for src_idx, r_list in page_rects.items():
                 if 0 <= src_idx < doc.page_count:
                     page = doc[src_idx]
-                    with contextlib.suppress(Exception):
-                        if not getattr(page, "is_wrapped", False):
-                            page.wrap_contents()
                     for r in r_list:
-                        vis_r = fitz.Rect(
-                            page.rect.x0 + r.x0,
-                            page.rect.y0 + r.y0,
-                            page.rect.x0 + r.x1,
-                            page.rect.y0 + r.y1,
-                        )
-                        draw_r = (vis_r * page.derotation_matrix).normalize()
-                        shape_r = _unrotated_to_shape_rect(page, draw_r)
+                        draw_r = _map_visual_to_page_rect(page, r)
                         shape = page.new_shape()
-                        shape.draw_rect(shape_r)
+                        shape.draw_rect(draw_r)
                         shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
                         shape.commit(overlay=True)
 
@@ -569,12 +563,6 @@ class CanvasActionMenuBuilder:
         act_edit_text.triggered.connect(lambda _=False: self._route_to_edit_tool("edit", pos))
         menu.addSeparator()
 
-        act_draw = menu.addAction(
-            svg_icon(SVG_PEN, color=ACCENT, size=15),
-            "Draw (Freehand Pen)",
-        )
-        act_draw.triggered.connect(lambda _=False: self._route_to_edit_tool("draw", pos))
-
         act_draw_hi_rect = menu.addAction(
             svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15),
             "Draw Highlight (Rectangle)",
@@ -588,6 +576,13 @@ class CanvasActionMenuBuilder:
             "Highlight Text",
         )
         act_hi_text.triggered.connect(lambda _=False: self._route_to_edit_tool("highlight_text", pos))
+
+        act_draw = menu.addAction(
+            svg_icon(SVG_PEN, color=ACCENT, size=15),
+            "Draw (Freehand Pen)",
+        )
+        act_draw.triggered.connect(lambda _=False: self._route_to_edit_tool("draw", pos))
+
         menu.addSeparator()
 
         color_menu = menu.addMenu(make_rainbow_wheel_icon(18), "Highlight and Pen Color")
