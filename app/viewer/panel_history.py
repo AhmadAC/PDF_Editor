@@ -1,4 +1,3 @@
-
 # app/viewer/panel_history.py
 """PDF_Editor – Panel history, undo/redo state management, reset, and temp pipeline persistence."""
 from __future__ import annotations
@@ -14,6 +13,7 @@ from app.i18n import t
 
 if TYPE_CHECKING:
     import fitz
+    from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QScrollArea, QTabWidget
     from app.viewer.canvas_1 import _SelectCanvas
     from app.viewer.thumbnails import ThumbnailPanel
@@ -44,10 +44,23 @@ class PanelHistoryMixin:
             selected_pages: list[int] | None = None,
             active_sidebar_tab: Any = None,
             _is_history_step: bool = False,
+            _preserved_pixmaps: dict[int, QPixmap] | None = None,
         ) -> None: ...
         def set_page_rotations(self, rotations: dict[int, int]) -> None: ...
         def set_page_crops(self, crops: dict[int, tuple[float, float, float, float]]) -> None: ...
         def set_page_order(self, order: list[int] | None) -> None: ...
+
+    def _capture_canvas_pixmaps(self) -> dict[int, Any]:
+        """Snapshot current page pixmaps so reloading never flashes a blank white page."""
+        pixmaps: dict[int, Any] = {}
+        canvas = getattr(self, "_canvas", None)
+        if canvas is None:
+            return pixmaps
+        for e in getattr(canvas, "_entries", []):
+            p = getattr(e, "pixmap", None) or getattr(e, "prev_pixmap", None)
+            if p is not None and not p.isNull():
+                pixmaps[e.src_page] = p
+        return pixmaps
 
     def _cleanup_history_files(self):
         for path in getattr(self, "_history_temp_files", set()):
@@ -106,6 +119,8 @@ class PanelHistoryMixin:
         self._undo_stack.append(cur_state)
         self._redo_stack.clear()
 
+        preserved_pixmaps = self._capture_canvas_pixmaps()
+
         # Reset canvas states
         self._canvas.set_page_rotations({})
         self._canvas.set_page_crops({})
@@ -116,7 +131,7 @@ class PanelHistoryMixin:
         if win and hasattr(win, "_pipeline_state"):
             win._pipeline_state.pop(vid, None)
 
-        self.load(orig_path, target_page=viewed_page, target_scroll=scroll_val, selected_pages=cur_selected, _is_history_step=True)
+        self.load(orig_path, target_page=viewed_page, target_scroll=scroll_val, selected_pages=cur_selected, _is_history_step=True, _preserved_pixmaps=preserved_pixmaps)
         self._original_doc_path = orig_path
 
         base_name = os.path.basename(orig_path)
@@ -160,6 +175,8 @@ class PanelHistoryMixin:
         target_path = target_state["path"]
         current_tab_widget = self._sidebar_tabs.currentWidget()
 
+        preserved_pixmaps = self._capture_canvas_pixmaps()
+
         self._canvas.close_doc()
         doc = getattr(self, "_fitz_doc", None)
         if doc is not None:
@@ -183,6 +200,7 @@ class PanelHistoryMixin:
             selected_pages=target_state.get("selected_pages"),
             active_sidebar_tab=current_tab_widget,
             _is_history_step=True,
+            _preserved_pixmaps=preserved_pixmaps,
         )
 
         win: Any = self.window()
@@ -254,6 +272,8 @@ class PanelHistoryMixin:
         target_path = target_state["path"]
         current_tab_widget = self._sidebar_tabs.currentWidget()
 
+        preserved_pixmaps = self._capture_canvas_pixmaps()
+
         self._canvas.close_doc()
         doc = getattr(self, "_fitz_doc", None)
         if doc is not None:
@@ -277,6 +297,7 @@ class PanelHistoryMixin:
             selected_pages=target_state.get("selected_pages"),
             active_sidebar_tab=current_tab_widget,
             _is_history_step=True,
+            _preserved_pixmaps=preserved_pixmaps,
         )
 
         win: Any = self.window()
@@ -376,6 +397,8 @@ class PanelHistoryMixin:
                 if sb:
                     thumb_scroll_val = sb.value()
 
+            preserved_pixmaps = self._capture_canvas_pixmaps()
+
             self._canvas.close_doc()
             doc = getattr(self, "_fitz_doc", None)
             if doc is not None:
@@ -410,6 +433,7 @@ class PanelHistoryMixin:
                 selected_pages=selected_pages,
                 active_sidebar_tab=current_tab_widget,
                 _is_history_step=True,
+                _preserved_pixmaps=preserved_pixmaps,
             )
 
             if was_rect_hi:
@@ -445,4 +469,3 @@ class PanelHistoryMixin:
                 win._set_status("Document modified (Press Ctrl+S to save changes)")
         except Exception as exc:
             show_error(self, exc)
-

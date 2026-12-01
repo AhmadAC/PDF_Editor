@@ -1,4 +1,3 @@
-
 # app/viewer/canvas_keystroke_exec.py
 """PDF_Editor – Keyboard navigation, shortcuts, undo/redo, page clipboard, and active item manipulation."""
 from __future__ import annotations
@@ -181,12 +180,6 @@ class CanvasKeystrokeHandler:
                 if has_cut_pages():
                     c.page_action_requested.emit("paste_pages", [idx])
                     return True
-            elif key == Qt.Key.Key_Left:
-                c.page_action_requested.emit("rotate_left", [idx])
-                return True
-            elif key == Qt.Key.Key_Right:
-                c.page_action_requested.emit("rotate_right", [idx])
-                return True
             elif key == Qt.Key.Key_C:
                 if c._sel_text:
                     QApplication.clipboard().setText(c._sel_text)
@@ -216,5 +209,3 @@ class CanvasKeystrokeHandler:
             return True
 
         return False
-
-

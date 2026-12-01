@@ -1,7 +1,7 @@
-
 # app/editor/apply_edits.py
 """PDF_Editor – Two-phase edit-application dispatcher supporting multi-line & multi-color text runs, grouped objects, z-order, opacity, rotation, flip, and batched surgical image/drawing removal."""
 
+import contextlib
 import io
 import os
 import re
@@ -655,13 +655,10 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
             target_rects = [fitz.Rect(r) for r in rects] if rects else ([fitz.Rect(e["rect"])] if "rect" in e else [])
             fill_alpha = max(0.02, min(1.0, op))
             for r_item in target_rects:
-                vis_r = fitz.Rect(
-                    pg.rect.x0 + r_item.x0,
-                    pg.rect.y0 + r_item.y0,
-                    pg.rect.x0 + r_item.x1,
-                    pg.rect.y0 + r_item.y1,
-                )
-                draw_r = (vis_r * pg.derotation_matrix).normalize()
+                inv_trans = ~pg.transformation_matrix
+                tl = fitz.Point(r_item.x0, r_item.y0) * inv_trans
+                br = fitz.Point(r_item.x1, r_item.y1) * inv_trans
+                draw_r = fitz.Rect(tl, br).normalize()
                 shape = pg.new_shape()
                 shape.draw_rect(draw_r)
                 shape.finish(
@@ -671,6 +668,15 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
                     stroke_opacity=0.0,
                 )
                 shape.commit(overlay=True)
+
+                reprojected_vis = (draw_r * pg.transformation_matrix).normalize()
+                print(
+                    f"[DEBUG HighlightRect:ApplyEdits] page={p_idx} r_item={r_item} "
+                    f"pg_rot={pg.rotation} pg_rect={pg.rect} inv_trans={inv_trans} "
+                    f"draw_r={draw_r} reprojected_vis={reprojected_vis} "
+                    f"color={col} opacity={fill_alpha}",
+                    flush=True,
+                )
 
         elif etype == "note":
             pg.add_text_annot(e["point"], e["text"])
@@ -714,5 +720,3 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
         except Exception:
             _log.exception("subset_fonts after text edit failed")
     return result
-
-

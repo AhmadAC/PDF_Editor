@@ -1,4 +1,3 @@
-
 # app/editor/canvas_view.py
 """Document lifecycle, multi-threaded render scheduling, zoom, and coordinate mapping for PdfEditCanvas."""
 
@@ -218,16 +217,20 @@ class CanvasViewMixin(_Base):
     def wheelEvent(self, e):
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
             pos = e.position().toPoint()
+            dy = e.angleDelta().y()
+            if dy == 0:
+                e.accept()
+                return
             if self._selected_overlay_idx >= 0:
                 if self._overlay_mgr.is_pos_inside_overlay(self._selected_overlay_idx, pos) or self._moving_overlay:
-                    if e.angleDelta().y() > 0:
+                    if dy > 0:
                         self.scale_selected_overlay(1.08)
                     else:
                         self.scale_selected_overlay(0.92)
                     e.accept()
                     return
 
-            if e.angleDelta().y() > 0:
+            if dy > 0:
                 self.zoom_in(anchor_pos=pos)
             else:
                 self.zoom_out(anchor_pos=pos)
@@ -695,4 +698,5 @@ class CanvasViewMixin(_Base):
             if min_pt > 0.0 and (r.width < min_pt or r.height < min_pt):
                 return None
         return r
+
 

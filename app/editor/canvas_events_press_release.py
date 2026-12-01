@@ -1,3 +1,4 @@
+
 # app/editor/canvas_events_press_release.py
 """Mouse double-click, press, and release interaction handlers for PdfEditCanvas."""
 
@@ -315,6 +316,16 @@ class CanvasPressReleaseMixin:
         c._drag_end = None
         c._drag_rect = None
         c._hi_sel_rects = {}
+        if getattr(c, "_highlight_mode", False) and not getattr(c, "_highlight_text_mode", False):
+            p_idx, lx, ly = c._page_and_local(pos.x(), pos.y())
+            yo, pw, ph = c._page_offsets[p_idx] if 0 <= p_idx < len(c._page_offsets) else (0, 0, 0)
+            z_dbg = c._zoom or 1.0
+            print(
+                f"[DEBUG HighlightRect:Editor] PRESS pos=({pos.x()}, {pos.y()}) "
+                f"page_idx={p_idx} zoom={z_dbg:.4f} offset=(yo={yo}, pw={pw}, ph={ph}) "
+                f"pdf_pt=({lx / z_dbg:.2f}, {ly / z_dbg:.2f})",
+                flush=True,
+            )
 
     def handle_mouse_release(self, e) -> None:
         c = self.canvas
@@ -397,18 +408,45 @@ class CanvasPressReleaseMixin:
                 rf.setWidth(1.0)
             if rf.height() < 1.0:
                 rf.setHeight(1.0)
-            page_idx, _lx, _ly = c._page_and_local(rf.left(), rf.top())
-            if 0 <= page_idx < len(c._page_offsets):
-                yo, pw, ph = c._page_offsets[page_idx]
-                if pw > 0 and rf.left() >= pw:
-                    rf.moveLeft(max(0.0, float(pw) - rf.width()))
-                if ph > 0 and (rf.top() - yo) >= ph:
-                    rf.moveTop(float(yo) + max(0.0, float(ph) - rf.height()))
-                local_rf = QRectF(rf.left(), rf.top() - yo, rf.width(), rf.height())
-                c._page_idx = page_idx
-                pdf_rect = c._rect_to_pdf(page_idx, local_rf, min_pt=0.0)
+            emitted_any = False
+            for p_idx, (yo, pw, ph) in enumerate(c._page_offsets):
+                pg_rf = QRectF(0.0, float(yo), float(pw), float(ph))
+                inter = rf.intersected(pg_rf)
+                if inter.isEmpty() or inter.width() <= 0.0 or inter.height() <= 0.0:
+                    continue
+                local_rf = QRectF(inter.left(), inter.top() - yo, inter.width(), inter.height())
+                c._page_idx = p_idx
+                pdf_rect = c._rect_to_pdf(p_idx, local_rf, min_pt=0.0)
                 if pdf_rect is not None:
-                    c.rect_selected.emit(page_idx, pdf_rect)
+                    print(
+                        f"[DEBUG HighlightRect:Editor] RELEASE page={p_idx} zoom={c._zoom:.4f} "
+                        f"start=({c._drag_start.x()}, {c._drag_start.y()}) end=({pos.x()}, {pos.y()}) "
+                        f"rf=({rf.left():.1f}, {rf.top():.1f}, {rf.right():.1f}, {rf.bottom():.1f}) "
+                        f"inter=({inter.left():.1f}, {inter.top():.1f}, {inter.right():.1f}, {inter.bottom():.1f}) "
+                        f"pdf_rect={pdf_rect}",
+                        flush=True,
+                    )
+                    c.rect_selected.emit(p_idx, pdf_rect)
+                    emitted_any = True
+            if not emitted_any:
+                page_idx, _lx, _ly = c._page_and_local(rf.center().x(), rf.center().y())
+                if 0 <= page_idx < len(c._page_offsets):
+                    yo, pw, ph = c._page_offsets[page_idx]
+                    if pw > 0 and rf.left() >= pw:
+                        rf.moveLeft(max(0.0, float(pw) - rf.width()))
+                    if ph > 0 and (rf.top() - yo) >= ph:
+                        rf.moveTop(float(yo) + max(0.0, float(ph) - rf.height()))
+                    local_rf = QRectF(rf.left(), rf.top() - yo, rf.width(), rf.height())
+                    c._page_idx = page_idx
+                    pdf_rect = c._rect_to_pdf(page_idx, local_rf, min_pt=0.0)
+                    if pdf_rect is not None:
+                        print(
+                            f"[DEBUG HighlightRect:Editor] RELEASE(clamped) page={page_idx} zoom={c._zoom:.4f} "
+                            f"rf=({rf.left():.1f}, {rf.top():.1f}, {rf.right():.1f}, {rf.bottom():.1f}) "
+                            f"pdf_rect={pdf_rect}",
+                            flush=True,
+                        )
+                        c.rect_selected.emit(page_idx, pdf_rect)
 
             c._drag_start = None
             c._drag_end = None

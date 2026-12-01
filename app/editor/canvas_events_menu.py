@@ -14,7 +14,7 @@ from app.editor.canvas_events_helpers import (
     _OpacityAdjustDialog,
     _find_tab_editar,
 )
-from app.editor.canvas_overlay1 import CanvasOverlayManager
+from app.editor.canvas_overlay1 import CanvasOverlayManager, snapshot_overlay
 from app.i18n import t
 from app.utils import (
     SVG_ARROW_DOWN,
@@ -30,6 +30,7 @@ from app.utils import (
     SVG_HIGHLIGHTER,
     SVG_MOVE,
     SVG_PEN,
+    SVG_PLUS_CIRCLE,
     SVG_ROTATE_LEFT,
     SVG_ROTATE_RIGHT,
     SVG_SIGNATURE,
@@ -98,6 +99,7 @@ class CanvasContextMenuMixin:
                 c.mode_change_requested.emit(9)
             return
 
+        # Determine hit overlay under cursor if any
         if not (0 <= c._selected_overlay_idx < len(c._overlays) and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos)):
             hit_idx = -1
             for idx in reversed(range(len(c._overlays))):
@@ -125,9 +127,16 @@ class CanvasContextMenuMixin:
         menu.setStyle(self._menu_style)
         menu.setStyleSheet("QMenu { menu-scrollable: 1; }")
 
-        if 0 <= c._selected_overlay_idx < len(c._overlays) and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos):
+        has_overlay = (
+            0 <= c._selected_overlay_idx < len(c._overlays)
+            and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos)
+        )
+
+        # ── 1. Target Overlay Actions (Edit, Arrange, Rotate/Flip, Opacity, Duplicate, Delete) ──
+        if has_overlay:
             ov_idx = c._selected_overlay_idx
             ov = c._overlays[ov_idx]
+
             if ov.get("type") in ("text", "text_edit"):
                 act_edit_ov = menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Edit Text")
                 act_edit_ov.triggered.connect(lambda _=False, o=ov: self._begin_inline_edit_for_overlay(o))
@@ -143,7 +152,7 @@ class CanvasContextMenuMixin:
                 act_back = arrange_menu.addAction(svg_icon(SVG_ARROW_DOWN, color=ACCENT, size=15), "Send to Back")
                 act_back.triggered.connect(lambda _=False, i=ov_idx: c.arrange_selected_overlay("back", i))
 
-                rot_menu = menu.addMenu(svg_icon(SVG_SYNC, color=ACCENT, size=15), "Rotate & Flip")
+                rot_menu = menu.addMenu(svg_icon(SVG_SYNC, color=ACCENT, size=15), "Rotate / Flip")
                 act_r90 = rot_menu.addAction(svg_icon(SVG_ROTATE_RIGHT, color=ACCENT, size=15), "Rotate Right 90°")
                 act_r90.triggered.connect(lambda _=False, i=ov_idx: c.rotate_selected_overlay(90, i))
                 act_l90 = rot_menu.addAction(svg_icon(SVG_ROTATE_LEFT, color=ACCENT, size=15), "Rotate Left 90°")
@@ -170,21 +179,21 @@ class CanvasContextMenuMixin:
                 act_op_custom.triggered.connect(lambda _=False, i=ov_idx: self._open_opacity_dialog(i))
 
             if ov.get("type") in CanvasOverlayManager._RESIZABLE_TYPES:
-                menu.addSeparator()
                 act_inc = menu.addAction(svg_icon(SVG_ZOOM_IN, color=ACCENT, size=15), "Increase Size (Ctrl+)")
                 act_inc.triggered.connect(lambda _=False: c.scale_selected_overlay(1.10))
                 act_dec = menu.addAction(svg_icon(SVG_ZOOM_OUT, color=ACCENT, size=15), "Decrease Size (Ctrl-)")
                 act_dec.triggered.connect(lambda _=False: c.scale_selected_overlay(0.90))
 
-            menu.addSeparator()
             act_del = menu.addAction(svg_icon(SVG_TRASH, color="#EF4444", size=15), "Delete (Del)")
             act_del.triggered.connect(lambda _=False: c.delete_selected_overlay())
+
             if ov.get("type") != "note":
                 act_dup = menu.addAction(svg_icon(SVG_CLONE, color=ACCENT, size=15), "Duplicate")
                 act_dup.triggered.connect(lambda _=False: c.duplicate_selected_overlay())
-            menu.exec(e.globalPos())
-            return
 
+            menu.addSeparator()
+
+        # ── 2. Select Mode Marquee Selection Actions ───────────────────────
         if getattr(c, "_select_mode", False) and (getattr(c, "_active_sel_rect", None) or self._is_pos_inside_active_sel(pos)):
             act_edit = menu.addAction(svg_icon(SVG_EDIT, color=ACCENT, size=15), "Edit Text")
             act_edit.triggered.connect(lambda _=False: c.edit_selection_requested.emit())
@@ -202,6 +211,7 @@ class CanvasContextMenuMixin:
             act_redact.triggered.connect(lambda _=False: c.redact_selection_requested.emit())
             menu.addSeparator()
 
+        # ── 3. General Annotation and Document Tools (Always Accessible) ──
         page_idx, lx, ly = c._page_and_local(pos.x(), pos.y())
         pdf_pt = c._to_pdf(page_idx, lx, ly)
         span = c.get_span_at(page_idx, pdf_pt, max_dist=8.0)
@@ -248,14 +258,6 @@ class CanvasContextMenuMixin:
 
         menu.addSeparator()
 
-        act_draw_pen = menu.addAction(svg_icon(SVG_PEN, color=ACCENT, size=15), "Draw (Freehand Pen)")
-        act_draw_pen.triggered.connect(
-            lambda _=False: (
-                _activate_mode(8),
-                c.set_draw_mode(True, color=c._draw_color),
-            )
-        )
-
         act_draw_hi_rect = menu.addAction(svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15), "Draw Highlight (Rectangle)")
         act_draw_hi_rect.triggered.connect(
             lambda _=False: (
@@ -271,6 +273,15 @@ class CanvasContextMenuMixin:
                 c.set_highlight_mode(True, c._highlight_color, Qt.CursorShape.IBeamCursor, opacity=c._highlight_opacity),
             )
         )
+
+        act_draw_pen = menu.addAction(svg_icon(SVG_PEN, color=ACCENT, size=15), "Draw (Freehand Pen)")
+        act_draw_pen.triggered.connect(
+            lambda _=False: (
+                _activate_mode(8),
+                c.set_draw_mode(True, color=c._draw_color),
+            )
+        )
+
         menu.addSeparator()
 
         color_menu = menu.addMenu(make_rainbow_wheel_icon(18), "Highlight & Pen Color")
@@ -281,10 +292,31 @@ class CanvasContextMenuMixin:
             c._draw_color = c_tup
             if tab is not None and hasattr(tab, "_sync_canvas_color"):
                 tab._sync_canvas_color(c_tup)
+
+            # If an overlay is selected, update its color immediately
+            if 0 <= c._selected_overlay_idx < len(c._overlays):
+                ov = c._overlays[c._selected_overlay_idx]
+                if not ov.get("_deleted") and ov.get("type") in (
+                    "highlight", "draw", "text", "text_edit", "check", "cross", "drawing"
+                ):
+                    before_snap = snapshot_overlay(ov)
+                    was_untouched = bool(ov.get("_existing") and not ov.get("_dirty"))
+                    ov["color"] = c_tup
+                    if was_untouched:
+                        ov["_dirty"] = True
+                        if hasattr(c, "overlay_committed"):
+                            c.overlay_committed.emit(ov)
+                    elif hasattr(c, "overlay_transformed"):
+                        c.overlay_transformed.emit(ov, before_snap)
+                    c.overlay_changed.emit()
+                    if was_untouched or ov.get("_z_back"):
+                        c.refresh_pages({ov.get("page", 0)})
+
             if c._highlight_mode:
                 c.set_highlight_mode(True, c_tup, c.cursor().shape(), opacity=c._highlight_opacity)
             elif c._draw_mode:
                 c.set_draw_mode(True, c_tup)
+            c.update()
 
         def _on_custom_col():
             curr = QColor(

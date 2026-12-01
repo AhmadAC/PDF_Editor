@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import fitz
 from PySide6.QtCore import Qt, QEvent, QTimer, QPoint, QSize
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QHBoxLayout, QLabel, QPushButton,
     QFileDialog, QMessageBox, QDialog, QTreeWidgetItem,
@@ -538,7 +539,7 @@ class PanelNavMixin(_Base):
             if hasattr(win, "setWindowTitle"):
                 win.setWindowTitle(t("app.name"))
 
-    def load(self, path: str, target_page: int = 0, target_scroll: int = -1, selected_pages: list[int] | None = None, active_sidebar_tab: QWidget | int | None = None, _is_history_step: bool = False):
+    def load(self, path: str, target_page: int = 0, target_scroll: int = -1, selected_pages: list[int] | None = None, active_sidebar_tab: QWidget | int | None = None, _is_history_step: bool = False, _preserved_pixmaps: dict[int, QPixmap] | None = None):
         _log.info("Loading PDF in panel: %s", path)
         if not path:
             return
@@ -647,7 +648,7 @@ class PanelNavMixin(_Base):
         else:
             self._viewer_splitter.setSizes([0, total])
 
-        self._canvas.load(doc, target_page, path=path, password=getattr(self, "_pdf_password", ""), target_scroll=target_scroll)
+        self._canvas.load(doc, target_page, path=path, password=getattr(self, "_pdf_password", ""), target_scroll=target_scroll, initial_pixmaps=_preserved_pixmaps)
         self._canvas._active_page_idx = target_page
 
         if target_scroll >= 0:

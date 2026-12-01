@@ -1,4 +1,3 @@
-
 # app/viewer/canvas_1.py
 """PDF_Editor – _SelectCanvas: continuous-scroll visual PDF viewer canvas with zoom, highlights, signatures, and notes."""
 
@@ -104,6 +103,7 @@ class _SelectCanvas(QWidget):
         self._rect_hi_opacity: float = get_highlight_opacity()
         self._rect_hi_drag_start: QPoint | None = None
         self._rect_hi_drag_cur: QPoint | None = None
+        self._last_hi_paint_dbg: tuple[QPoint, QPoint] | None = None
         self._suppress_next_context_menu: bool = False
 
         self._placing_signature: bool = False
@@ -188,6 +188,12 @@ class _SelectCanvas(QWidget):
         self._rect_hi_color = color
         if opacity is not None:
             self._rect_hi_opacity = max(0.05, min(1.0, float(opacity)))
+        print(
+            f"[DEBUG HighlightRect:Viewer] set_rect_highlight_mode active={active} "
+            f"color={self._rect_hi_color} opacity={self._rect_hi_opacity:.2f} "
+            f"zoom={self._zoom:.4f} zoom_factor={self._zoom_factor:.4f}",
+            flush=True,
+        )
         if active:
             self._crop_mode = False
             self.setCursor(Qt.CursorShape.CrossCursor)
@@ -195,6 +201,7 @@ class _SelectCanvas(QWidget):
             self.setCursor(Qt.CursorShape.IBeamCursor)
             self._rect_hi_drag_start = None
             self._rect_hi_drag_cur = None
+            self._last_hi_paint_dbg = None
         self.update()
 
     def set_highlight_opacity(self, opacity: float) -> None:
@@ -267,7 +274,15 @@ class _SelectCanvas(QWidget):
         self.setCursor(Qt.CursorShape.IBeamCursor)
         self.update()
 
-    def load(self, doc, target_page: int = 0, path: str = "", password: str = "", target_scroll: int = -1):
+    def load(
+        self,
+        doc,
+        target_page: int = 0,
+        path: str = "",
+        password: str = "",
+        target_scroll: int = -1,
+        initial_pixmaps: dict[int, QPixmap] | None = None,
+    ):
         if self._doc:
             with contextlib.suppress(Exception):
                 self._doc.close()
@@ -286,7 +301,7 @@ class _SelectCanvas(QWidget):
         self._active_sig = None
         self._interaction.clear_selection()
         self._entries.clear()
-        self._layout_and_schedule()
+        self._layout_and_schedule(old_pixmaps=initial_pixmaps)
 
     def close_doc(self):
         self._gen += 1
@@ -700,4 +715,3 @@ class _SelectCanvas(QWidget):
             e.accept()
         else:
             super().wheelEvent(e)
-

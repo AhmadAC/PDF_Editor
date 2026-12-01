@@ -1,5 +1,3 @@
-
-
 # app/editor/canvas_painter1.py
 """Canvas painter: renders pages, overlays, multi-line & multi-color text runs, drop shadows, outlines, cloud boxes, grouped pictures, vector drawings, opacity, rotation, flips, check/cross stamps, text, notes, and strokes."""
 
@@ -459,6 +457,19 @@ def _paint_overlay_body(
             )
             if not skip_body_for_z_back:
                 p.fillRect(qrf, col)
+                dbg_map = getattr(canvas, "_hi_overlay_paint_dbg", None)
+                if dbg_map is None:
+                    dbg_map = {}
+                    canvas._hi_overlay_paint_dbg = dbg_map
+                dbg_val = (round(qrf.left(), 1), round(qrf.top(), 1), round(qrf.right(), 1), round(qrf.bottom(), 1), round(z, 4))
+                if dbg_map.get(ov_idx) != dbg_val:
+                    dbg_map[ov_idx] = dbg_val
+                    print(
+                        f"[DEBUG HighlightRect:EditorPainter] overlay idx={ov_idx} page={e.get('page', 0)} "
+                        f"pdf_rect={r} screen_qrf=({qrf.left():.1f}, {qrf.top():.1f}, {qrf.right():.1f}, {qrf.bottom():.1f}) "
+                        f"yo={yo} zoom={z:.4f}",
+                        flush=True,
+                    )
             if is_selected:
                 qr = QRect(int(r.x0*z), yo+int(r.y0*z), max(1,int(r.width*z)), max(1,int(r.height*z)))
                 _draw_selection_box(p, qr, handle_size=8, draw_handles=True, is_locked=is_locked)
@@ -866,6 +877,21 @@ class CanvasPainter:
                 p.setPen(QPen(col_border, 1.5, Qt.PenStyle.SolidLine))
                 p.setBrush(col_fill)
                 p.drawRect(drag_rf)
+                dbg_key = (QPoint(canvas._drag_start), QPoint(canvas._drag_end))
+                if getattr(canvas, "_last_hi_paint_dbg", None) != dbg_key:
+                    canvas._last_hi_paint_dbg = dbg_key
+                    p_idx, _lx, _ly = canvas._page_and_local(drag_rf.center().x(), drag_rf.center().y())
+                    yo_dbg, pw_dbg, ph_dbg = (
+                        canvas._page_offsets[p_idx]
+                        if 0 <= p_idx < len(canvas._page_offsets)
+                        else (0, 0, 0)
+                    )
+                    print(
+                        f"[DEBUG HighlightRect:EditorPainter] preview drag_rf=({drag_rf.left():.1f}, {drag_rf.top():.1f}, "
+                        f"{drag_rf.right():.1f}, {drag_rf.bottom():.1f}) "
+                        f"page_idx={p_idx} page_r=(0, {yo_dbg}, {pw_dbg}, {ph_dbg}) zoom={z:.4f}",
+                        flush=True,
+                    )
             elif canvas._drag_rect:
                 p.setPen(QPen(col_border, 1.5, Qt.PenStyle.SolidLine))
                 p.setBrush(col_fill)
@@ -895,5 +921,3 @@ class CanvasPainter:
                 p.setBrush(QColor(59, 130, 246, 35))
                 p.drawRect(qr)
                 _draw_selection_box(p, qr, handle_size=8, draw_handles=True, is_locked=False)
-
-

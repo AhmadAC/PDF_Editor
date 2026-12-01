@@ -1,4 +1,3 @@
-
 # app/viewer/canvas_action_menus.py
 """PDF_Editor – Context menus, note interaction, comment deletion, and rich highlight/color/opacity tools with SVG icons."""
 from __future__ import annotations
@@ -55,6 +54,23 @@ PRESET_COLORS = [
     ("#F97316", "Orange", (0.97, 0.45, 0.09)),
     ("#8B5CF6", "Purple", (0.55, 0.36, 0.96)),
 ]
+
+
+def _unrotated_to_shape_rect(page: fitz.Page, draw_rect: fitz.Rect) -> fitz.Rect:
+    """Compensate for PyMuPDF Shape writing relative to MediaBox origin with CropBox height
+    when page.cropbox != page.mediabox."""
+    cb = page.cropbox
+    mb = page.mediabox
+    dx = float(cb.x0 - mb.x0)
+    dy = -float(mb.y1 - cb.y1)
+    if abs(dx) < 1e-4 and abs(dy) < 1e-4:
+        return draw_rect
+    return fitz.Rect(
+        draw_rect.x0 + dx,
+        draw_rect.y0 + dy,
+        draw_rect.x1 + dx,
+        draw_rect.y1 + dy,
+    )
 
 
 def make_circular_color_icon(color_hex: str, size: int = 16) -> QIcon:
@@ -254,6 +270,9 @@ class CanvasActionMenuBuilder:
             for src_idx, r_list in page_rects.items():
                 if 0 <= src_idx < doc.page_count:
                     page = doc[src_idx]
+                    with contextlib.suppress(Exception):
+                        if not getattr(page, "is_wrapped", False):
+                            page.wrap_contents()
                     for r in r_list:
                         vis_r = fitz.Rect(
                             page.rect.x0 + r.x0,
@@ -262,8 +281,9 @@ class CanvasActionMenuBuilder:
                             page.rect.y0 + r.y1,
                         )
                         draw_r = (vis_r * page.derotation_matrix).normalize()
+                        shape_r = _unrotated_to_shape_rect(page, draw_r)
                         shape = page.new_shape()
-                        shape.draw_rect(draw_r)
+                        shape.draw_rect(shape_r)
                         shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
                         shape.commit(overlay=True)
 
@@ -629,5 +649,3 @@ class CanvasActionMenuBuilder:
         act_sig.triggered.connect(lambda _=False: c.start_add_signature_flow(pos))
 
         menu.exec(e.globalPos())
-
-

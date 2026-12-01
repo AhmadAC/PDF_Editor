@@ -1,3 +1,4 @@
+
 # app/editor/tab_nav.py
 """PDF_Editor – Navigation, thumbnails, TOC, splitter layout, and undoable thumbnail page operations for TabEditar."""
 
@@ -844,7 +845,7 @@ class TabNavMixin(_Base):
             return
         self._toc_tree.clear()
         if not doc:
-            if hasattr(self, "_sidebar_tabs") and hasattr(self._sidebar_tabs, "setTabVisible"):
+            if hasattr(self, "_sidebar_tabs") and hasattr(self, "_sidebar_tabs") and hasattr(self._sidebar_tabs, "setTabVisible"):
                 self._sidebar_tabs.setTabVisible(self._toc_tab_idx, False)
             return
         try:
@@ -885,7 +886,19 @@ class TabNavMixin(_Base):
                 if hasattr(self, "_thumbnails"):
                     self._thumbnails.fit_window_to_thumbnails()
                     return True
-        if hasattr(self, "_canvas_scroll") and obj is self._canvas_scroll.viewport() and event.type() == QEvent.Type.Resize:
-            if hasattr(self, "_canvas") and self._canvas._doc:
-                QTimer.singleShot(0, self._canvas.relayout_to_viewport)
+        if hasattr(self, "_canvas_scroll") and obj is self._canvas_scroll.viewport():
+            if event.type() == QEvent.Type.Wheel:
+                if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+                    pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+                    dy = event.angleDelta().y()
+                    if dy > 0:
+                        self._canvas.zoom_in(anchor_pos=pos)
+                    elif dy < 0:
+                        self._canvas.zoom_out(anchor_pos=pos)
+                    return True
+            elif event.type() == QEvent.Type.Resize:
+                if hasattr(self, "_canvas") and self._canvas._doc:
+                    QTimer.singleShot(0, self._canvas.relayout_to_viewport)
         return super().eventFilter(obj, event)
+
+

@@ -288,6 +288,12 @@ class _InlineRichEdit(QTextEdit):
                 runs.append({"text": ch, "color": col, "bold": bold, "italic": italic})
         return runs
 
+    def wheelEvent(self, e):
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            e.ignore()
+            return
+        super().wheelEvent(e)
+
     def keyPressEvent(self, e):
         if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             mods = e.modifiers()
@@ -970,5 +976,3 @@ class CanvasInlineTextManager:
                 self.commit()
                 return False
         return False
-
-

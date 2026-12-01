@@ -1,4 +1,3 @@
-
 # app/editor/tab_actions_selection.py
 """Selection editing, mouse point hits, stroke events, and text/highlight extraction for TabEditar."""
 
@@ -352,6 +351,11 @@ class TabSelectionActionsMixin(_Base):
                     "opacity": hi_op,
                 })
             else:
+                print(
+                    f"[DEBUG HighlightRect:EditorTab] ADD_OVERLAY page={page_idx} "
+                    f"rect={pdf_rect} color={hi_color} opacity={hi_op:.2f}",
+                    flush=True,
+                )
                 self._add({
                     "type": "highlight",
                     "page": page_idx,
@@ -606,4 +610,3 @@ class TabSelectionActionsMixin(_Base):
                 if hasattr(self, "_sync_thumbnails"):
                     self._sync_thumbnails({page_idx})
                 self._status("Word highlighted")
-

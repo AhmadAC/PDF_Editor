@@ -561,22 +561,6 @@ class ThumbnailListView(QListView):
                 self._panel.action_requested.emit("paste_pages", selected_pages)
                 event.accept()
                 return
-            elif key == Qt.Key.Key_Left:
-                selected_pages = self._panel.selected_pages()
-                if selected_pages:
-                    self._panel.action_requested.emit(
-                        "rotate_left", selected_pages
-                    )
-                    event.accept()
-                    return
-            elif key == Qt.Key.Key_Right:
-                selected_pages = self._panel.selected_pages()
-                if selected_pages:
-                    self._panel.action_requested.emit(
-                        "rotate_right", selected_pages
-                    )
-                    event.accept()
-                    return
             elif key == Qt.Key.Key_Z:
                 if modifiers & Qt.KeyboardModifier.ShiftModifier:
                     self._panel.action_requested.emit("redo", [])

@@ -1,4 +1,3 @@
-
 # app/editor/canvas.py
 """PDF_Editor – PdfEditCanvas facade: visual PDF edit canvas with live background refresh, grouping/ungrouping, z-order, rotate/flip, opacity, lock, and object manipulation."""
 
@@ -79,7 +78,7 @@ __all__ = [
 ]
 
 
-class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin):
+class PdfEditCanvas(CanvasModesMixin, CanvasOverlayOpsMixin, CanvasViewMixin, QWidget):
     rect_selected                 = Signal(int, object)        # (page_idx, fitz.Rect)
     text_highlight_selected       = Signal(object)             # (dict[int, list[fitz.Rect]])
     point_clicked                 = Signal(int, object)        # (page_idx, fitz.Point)
@@ -279,5 +278,4 @@ class PdfEditCanvas(QWidget, CanvasModesMixin, CanvasOverlayOpsMixin, CanvasView
 
     def contextMenuEvent(self, e):
         self._event_handler.handle_context_menu(e)
-
 

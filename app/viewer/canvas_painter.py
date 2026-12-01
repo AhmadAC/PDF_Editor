@@ -1,5 +1,3 @@
-
-
 # app/viewer/canvas_painter.py
 """PDF_Editor – CanvasPainter for _SelectCanvas: renders pages, highlights, notes, crop/number previews, and signatures."""
 
@@ -243,6 +241,20 @@ class CanvasPainter:
                     p.setPen(QPen(QColor(r_c, g_c, b_c, 230), 1.5, Qt.PenStyle.SolidLine))
                     p.setBrush(QColor(r_c, g_c, b_c, int(round(255 * hi_op))))
                     p.drawRect(drag_rf)
+                    dbg_key = (QPoint(hi_start), QPoint(hi_cur))
+                    if getattr(canvas, "_last_hi_paint_dbg", None) != dbg_key:
+                        canvas._last_hi_paint_dbg = dbg_key
+                        p_idx = canvas.page_at_y(int(drag_rf.center().y()))
+                        e_dbg = entries[p_idx] if 0 <= p_idx < len(entries) else None
+                        xo_dbg = canvas.page_x_offset(e_dbg) if e_dbg else 0
+                        yo_dbg = e_dbg.y_off if e_dbg else 0
+                        print(
+                            f"[DEBUG HighlightRect:ViewerPainter] preview drag_rf=({drag_rf.left():.1f}, {drag_rf.top():.1f}, "
+                            f"{drag_rf.right():.1f}, {drag_rf.bottom():.1f}) "
+                            f"page_r=({xo_dbg}, {yo_dbg}, {e_dbg.w if e_dbg else None}, {e_dbg.h if e_dbg else None}) "
+                            f"zoom={z:.4f}",
+                            flush=True,
+                        )
 
             # 8. Render live page-numbers preview
             num_preview = getattr(canvas, "_numbers_preview", None)
