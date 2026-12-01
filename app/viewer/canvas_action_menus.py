@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import tempfile
 from typing import TYPE_CHECKING, Callable
@@ -57,7 +58,7 @@ PRESET_COLORS = [
 
 
 def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, float, float], opacity: float) -> None:
-    """Draw a highlight on the page using individual Point * derotation_matrix transformations (identical to text placement)."""
+    """Draw a rectangular highlight on the page with sharp 90-degree rectangle corners instead of rounded ends."""
     mat = fitz.Matrix(page.derotation_matrix)
 
     ul = fitz.Point(float(vis_r.x0), float(vis_r.y0)) * mat
@@ -65,11 +66,43 @@ def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, 
     ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
     lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
 
-    # Use a real annotation: it is positioned in page space, so a leftover transform
-    # in the page's own content stream cannot shift or hide it (drawn shapes can be).
-    annot = page.add_highlight_annot(fitz.Quad(ul, ur, ll, lr))
+    quad = fitz.Quad(ul, ur, ll, lr)
+    unrot_rect = quad.rect.normalize()
+
+    annot = page.add_highlight_annot(quad)
     annot.set_colors(stroke=color)
     annot.update(opacity=opacity)
+
+    try:
+        doc = page.parent
+        annot.set_rect(unrot_rect)
+        ap_res = doc.xref_get_key(annot.xref, "AP/N")
+        if ap_res and ap_res[0] == "xref":
+            ap_xref = int(ap_res[1].split()[0])
+            doc.xref_set_key(
+                ap_xref,
+                "BBox",
+                f"[{unrot_rect.x0:.4f} {unrot_rect.y0:.4f} {unrot_rect.x1:.4f} {unrot_rect.y1:.4f}]",
+            )
+            orig_stream = doc.xref_stream(ap_xref).decode("latin-1", errors="ignore")
+            m_head = re.match(r"^(.*?\b(?:rg|g|k)\b)", orig_stream, re.DOTALL)
+            if m_head:
+                header = m_head.group(1)
+            else:
+                r, g, b = float(color[0]), float(color[1]), float(color[2])
+                header = f"/H gs\n{r:.4f} {g:.4f} {b:.4f} rg"
+
+            rect_stream = (
+                f"{header}\n"
+                f"{ul.x:.4f} {ul.y:.4f} m\n"
+                f"{ur.x:.4f} {ur.y:.4f} l\n"
+                f"{lr.x:.4f} {lr.y:.4f} l\n"
+                f"{ll.x:.4f} {ll.y:.4f} l\n"
+                f"f\n"
+            ).encode("latin-1")
+            doc.update_stream(ap_xref, rect_stream)
+    except Exception:
+        pass
 
 
 def make_circular_color_icon(color_hex: str, size: int = 16) -> QIcon:
