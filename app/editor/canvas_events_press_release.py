@@ -259,7 +259,10 @@ class CanvasPressReleaseMixin:
                 page_idx, lx, ly = c._page_and_local(pos.x(), pos.y())
                 pdf_pt = c._to_pdf(page_idx, lx, ly)
 
-                existing_media = c._overlay_mgr.detect_existing_media_at(page_idx, pdf_pt)
+                # Page objects (scanned page images, pictures, vector art) are only picked up through the
+                # right-click menu item "Edit Object" -- never by an ordinary click.
+                pick_objects = bool(getattr(c, "_pick_existing_objects", False))
+                existing_media = c._overlay_mgr.detect_existing_media_at(page_idx, pdf_pt) if pick_objects else None
                 if existing_media:
                     c._selected_overlay_idx = c._overlays.index(existing_media)
                     c._moving_overlay = True
@@ -272,7 +275,7 @@ class CanvasPressReleaseMixin:
                     e.accept()
                     return
 
-                existing_drawing = c._overlay_mgr.detect_existing_drawing_at(page_idx, pdf_pt)
+                existing_drawing = c._overlay_mgr.detect_existing_drawing_at(page_idx, pdf_pt) if pick_objects else None
                 if existing_drawing:
                     c._selected_overlay_idx = c._overlays.index(existing_drawing)
                     c._moving_overlay = True

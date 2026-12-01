@@ -279,6 +279,32 @@ class CanvasContextMenuMixin:
                 )
             )
 
+        def _edit_object_here():
+            """Explicitly pick the image / picture / drawing under the right-click and select it."""
+            pg_obj = c._doc[page_idx] if (c._doc and 0 <= page_idx < c._doc.page_count) else None
+            if pg_obj is not None and pg_obj.rotation % 360 != 0:
+                msg = ("Edit Object is not available on rotated pages yet "
+                       f"(page is rotated {pg_obj.rotation}\u00b0); it would move or duplicate the page.")
+                if tab is not None and hasattr(tab, "_status"):
+                    tab._status(msg)
+                return
+            _activate_mode(9)
+            c._overlay_mgr.discard_untouched_existing()
+            el_obj = (
+                c._overlay_mgr.detect_existing_media_at(page_idx, pdf_pt)
+                or c._overlay_mgr.detect_existing_drawing_at(page_idx, pdf_pt)
+            )
+            if el_obj and el_obj in c._overlays:
+                c._selected_overlay_idx = c._overlays.index(el_obj)
+                c._active_sel_rect = None
+                c.update()
+            elif tab is not None and hasattr(tab, "_status"):
+                tab._status("No image or drawing found at that spot")
+
+        act_edit_obj = menu.addAction(svg_icon(SVG_MOVE, color=ACCENT, size=15), "Edit Object")
+        act_edit_obj.setToolTip("Select the picture / drawing under the cursor so it can be moved, resized or deleted")
+        act_edit_obj.triggered.connect(lambda _=False: _edit_object_here())
+
         menu.addSeparator()
 
         act_draw_hi_rect = menu.addAction(svg_icon(SVG_VECTOR_SQUARE, color=ACCENT, size=15), "Draw Highlight (Rectangle)")
