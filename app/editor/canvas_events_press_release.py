@@ -117,6 +117,8 @@ class CanvasPressReleaseMixin:
         pos = e.position().toPoint()
         c.setFocus()
         self._started_untouched_drag = False
+        from app.rot_debug import rdbg, describe_editor_canvas
+        rdbg('editor PRESS', f"btn={e.button().name if hasattr(e.button(), 'name') else e.button()} pos=({pos.x()},{pos.y()}) page_at_pos={c._page_and_local(pos.x(), pos.y())[0]} {describe_editor_canvas(c)}")
 
         if c._placing_signature:
             if e.button() == Qt.MouseButton.RightButton:
@@ -329,6 +331,8 @@ class CanvasPressReleaseMixin:
 
     def handle_mouse_release(self, e) -> None:
         c = self.canvas
+        from app.rot_debug import rdbg, describe_editor_canvas
+        rdbg('editor RELEASE', f"btn={e.button().name if hasattr(e.button(), 'name') else e.button()} {describe_editor_canvas(c)}")
         is_add_text = bool(
             getattr(c, "_text_mode", False) and getattr(c, "_text_submode", "edit") == "add"
         )

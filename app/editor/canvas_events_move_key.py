@@ -240,6 +240,8 @@ class CanvasMoveKeyMixin:
         c = self.canvas
         key = e.key()
         modifiers = e.modifiers()
+        from app.rot_debug import rdbg
+        rdbg('editor KEY', f"key={key} text={e.text()!r} mods={int(modifiers.value) if hasattr(modifiers, 'value') else modifiers}")
 
         if (modifiers & Qt.KeyboardModifier.ControlModifier) and key == Qt.Key.Key_R and not (
             modifiers & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier)

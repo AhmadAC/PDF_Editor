@@ -49,6 +49,7 @@ class ThumbnailPanel(ThumbnailMenuMixin, ThumbnailLayoutMixin, ThumbnailRenderMi
         self._doc_page_count: int = 0
         self._workers: list[ThumbnailWorker] = []
         self._inflight: set[int] = set()
+        self._stale_rows: set[int] = set()
         self._anchor = 0
         self._epoch = 0
         self._syncing_page = False

@@ -301,13 +301,37 @@ class OverlayDetectorMixin:
         order_counter = 0
 
         # Raster images
+        # get_images/get_drawings are very slow on vector-heavy pages and used to run on every
+        # right-click / click, freezing the UI. The page content never changes while this document
+        # object is open, so scan once and reuse.
+        doc_obj = page.parent
+        if getattr(self, "_gfx_cache_doc", None) is not doc_obj:
+            self._gfx_cache_doc = doc_obj
+            self._gfx_cache = {}
+        cache_entry = self._gfx_cache.get(page_idx)
+        if cache_entry is None:
+            imgs_scan: list = []
+            try:
+                for img_info in page.get_images(full=True) or []:
+                    xref = int(img_info[0])
+                    if xref > 0:
+                        imgs_scan.append((img_info, page.get_image_rects(xref) or []))
+            except Exception:
+                pass
+            try:
+                draws_scan = list(page.get_drawings() or [])
+            except Exception:
+                draws_scan = []
+            cache_entry = (imgs_scan, draws_scan)
+            self._gfx_cache[page_idx] = cache_entry
+        imgs_cached, draws_cached = cache_entry
+
         try:
-            for img_info in page.get_images(full=True) or []:
+            for img_info, rects in imgs_cached:
                 xref = int(img_info[0])
                 smask = int(img_info[1]) if len(img_info) > 1 else 0
                 if xref <= 0:
                     continue
-                rects = page.get_image_rects(xref) or []
                 for r in rects:
                     rr = fitz.Rect(r)
                     if rr.width < 2 or rr.height < 2:
@@ -328,7 +352,7 @@ class OverlayDetectorMixin:
 
         # Vector drawings
         try:
-            for d_idx, d in enumerate(page.get_drawings() or []):
+            for d_idx, d in enumerate(draws_cached):
                 if d.get("fill") is None and d.get("color") is None:
                     continue
                 r = fitz.Rect(d["rect"]).normalize()
@@ -586,6 +610,8 @@ class OverlayDetectorMixin:
         ov = self._materialize_cluster(c._doc, page, page_idx, chosen_cluster)
         if ov is not None:
             c._overlays.append(ov)
+            from app.rot_debug import rdbg
+            rdbg('MATERIALIZED existing page graphic as overlay', f"page={page_idx} type={ov.get('type')} rect={ov.get('rect')} kinds={kinds} page_rot={page.rotation}", stack=True)
         return ov
 
     def detect_existing_media_at(self, page_idx: int, pdf_pt: fitz.Point) -> dict | None:

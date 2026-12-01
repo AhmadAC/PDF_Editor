@@ -50,6 +50,10 @@ from app.viewer.canvas_action_menus import (
 )
 
 
+# False = right-click never auto-selects highlights or objects already in the PDF (menu stays the same).
+RIGHT_CLICK_SELECTS_PAGE_OBJECTS = False
+
+
 class CanvasContextMenuMixin:
     """Mixin building and executing the right-click context menu for overlays and tools."""
 
@@ -74,6 +78,8 @@ class CanvasContextMenuMixin:
         c = self.canvas
         pos = e.pos()
         tab = _find_tab_editar(c)
+        from app.rot_debug import rdbg, describe_editor_canvas
+        rdbg('editor CONTEXT MENU', f"pos=({pos.x()},{pos.y()}) {describe_editor_canvas(c)}", stack=True)
 
         if getattr(c, "_suppress_next_context_menu", False):
             c._suppress_next_context_menu = False
@@ -99,17 +105,31 @@ class CanvasContextMenuMixin:
                 c.mode_change_requested.emit(9)
             return
 
-        # Determine hit overlay under cursor if any
+        # Right-click always shows the same standard menu. The object section (Arrange / Rotate /
+        # Opacity / Delete / Duplicate ...) only appears for items the user added themselves (text,
+        # images, signatures, stamps, pen strokes). Highlights and page content that was already in
+        # the PDF are NOT selected by a right-click, so the menu never changes after highlighting.
+        # Set RIGHT_CLICK_SELECTS_PAGE_OBJECTS = True at the top of this file to restore the old behaviour.
+        def _menu_overlay_ok(ov: dict) -> bool:
+            if RIGHT_CLICK_SELECTS_PAGE_OBJECTS:
+                return True
+            return ov.get("type") != "highlight" and not ov.get("_existing")
+
+        sel_idx = c._selected_overlay_idx
+        if 0 <= sel_idx < len(c._overlays) and not _menu_overlay_ok(c._overlays[sel_idx]):
+            c._selected_overlay_idx = -1
+            c.update()
+
         if not (0 <= c._selected_overlay_idx < len(c._overlays) and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos)):
             hit_idx = -1
             for idx in reversed(range(len(c._overlays))):
-                if c._overlay_mgr.is_pos_inside_overlay(idx, pos):
+                if _menu_overlay_ok(c._overlays[idx]) and c._overlay_mgr.is_pos_inside_overlay(idx, pos):
                     hit_idx = idx
                     break
             if hit_idx >= 0:
                 c._selected_overlay_idx = hit_idx
                 c.update()
-            else:
+            elif RIGHT_CLICK_SELECTS_PAGE_OBJECTS:
                 c._overlay_mgr.discard_untouched_existing()
                 page_idx, lx, ly = c._page_and_local(pos.x(), pos.y())
                 pdf_pt = c._to_pdf(page_idx, lx, ly)
@@ -121,6 +141,8 @@ class CanvasContextMenuMixin:
                 if el and el in c._overlays:
                     c._selected_overlay_idx = c._overlays.index(el)
                     c.update()
+            else:
+                c._selected_overlay_idx = -1
 
         menu = QMenu(c)
         self._menu_style = _ScrollableMenuStyle(menu.style())
@@ -129,6 +151,7 @@ class CanvasContextMenuMixin:
 
         has_overlay = (
             0 <= c._selected_overlay_idx < len(c._overlays)
+            and _menu_overlay_ok(c._overlays[c._selected_overlay_idx])
             and c._overlay_mgr.is_pos_inside_overlay(c._selected_overlay_idx, pos)
         )
 

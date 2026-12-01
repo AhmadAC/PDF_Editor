@@ -91,6 +91,8 @@ class CanvasOverlayOpsMixin(_Base):
         self._overlay_mgr.arrange_overlay(target, mode)
 
     def rotate_selected_overlay(self, delta_deg: int, idx: int | None = None) -> None:
+        from app.rot_debug import rdbg
+        rdbg('OVERLAY rotate_selected_overlay', f"delta={delta_deg} idx={idx} selected={self._selected_overlay_idx}", stack=True)
         target = self._selected_overlay_idx if idx is None else idx
         if 0 <= target < len(self._overlays) and self._overlays[target].get("_locked"):
             return

@@ -29,6 +29,12 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from PySide6.QtCore import Qt
+
+try:
+    from app.rot_debug import install_rotation_tracer
+    install_rotation_tracer()
+except Exception as _rot_exc:  # debugging aid only
+    print(f"[ROTDBG] tracer not installed: {_rot_exc}", flush=True)
 from PySide6.QtGui import QIcon, QImageReader
 from PySide6.QtWidgets import QApplication, QMessageBox
 

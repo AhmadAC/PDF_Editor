@@ -158,6 +158,8 @@ class ThumbnailWorker(QThread):
                             page.set_cropbox(crop_rect)
 
                     rot = self._rotations.get(src_idx, 0) % 360
+                    from app.rot_debug import rdbg
+                    rdbg('thumbnail render', f"page={src_idx} page.rotation={page.rotation} user_rot={rot} rect={page.rect.width:.0f}x{page.rect.height:.0f} live_edits={len(edits) if edits else 0}")
 
                     rect = page.rect
                     eff_w = rect.height if rot in (90, 270) else rect.width

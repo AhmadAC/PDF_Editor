@@ -34,6 +34,7 @@ class ThumbnailRenderMixin:
         _doc_page_count: int
         _workers: list[ThumbnailWorker]
         _inflight: set[int]
+        _stale_rows: set[int]
         _anchor: int
         _epoch: int
         _syncing_page: bool
@@ -61,6 +62,7 @@ class ThumbnailRenderMixin:
         self._stop_all_workers()
         self._epoch += 1
         self._inflight.clear()
+        self._stale_rows.clear()
         self._anchor = 0
         self._delegate.set_total_pages(page_count)
         self._model.set_document(doc_path, page_count)
@@ -106,9 +108,9 @@ class ThumbnailRenderMixin:
         self._epoch += 1
         self._inflight.clear()
         for row in changed_rows:
-            self._model._cache.pop(row, None)
-            idx = self._model.index(row)
-            self._model.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
+            # Keep the previous thumbnail on screen (no white flash); it is replaced when the
+            # re-rendered image arrives.
+            self._stale_rows.add(row)
         self._render_visible(priority_pages=changed_rows)
         vp = self._view.viewport()
         if vp is not None:
@@ -157,6 +159,7 @@ class ThumbnailRenderMixin:
         self._stop_all_workers()
         self._epoch += 1
         self._inflight.clear()
+        self._stale_rows.clear()
         self._anchor = 0
         self._model.clear()
         self._delegate.set_total_pages(0)
@@ -227,7 +230,8 @@ class ThumbnailRenderMixin:
         missing = [
             p
             for p in want
-            if p not in self._inflight and not self._model.has_pixmap(p)
+            if p not in self._inflight
+            and (not self._model.has_pixmap(p) or p in self._stale_rows)
         ]
         print(f"[DEBUG] ThumbnailPanel._render_visible: want={want}, missing={missing}, inflight={self._inflight}", flush=True)
         if not missing:
@@ -282,6 +286,7 @@ class ThumbnailRenderMixin:
             print(f"[DEBUG] ThumbnailPanel._on_image_ready: dropped stale thumbnail for page {page_idx + 1} (epoch {epoch} != {self._epoch})", flush=True)
             return
         self._inflight.discard(page_idx)
+        self._stale_rows.discard(page_idx)
         pix = QPixmap.fromImage(img)
         pix.setDevicePixelRatio(img.devicePixelRatio())
         self._model.cache_pixmap(page_idx, pix)

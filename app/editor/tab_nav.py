@@ -628,6 +628,8 @@ class TabNavMixin(_Base):
             show_error(self, exc)
 
     def _edit_rotate_pages(self, pages: list[int], delta: int) -> None:
+        from app.rot_debug import rdbg
+        rdbg('EDITOR _edit_rotate_pages CALLED', f"pages={pages} delta={delta}", stack=True)
         if not self._doc_path or not os.path.isfile(self._doc_path):
             return
         try:
@@ -714,6 +716,8 @@ class TabNavMixin(_Base):
             show_error(self, exc)
 
     def _on_thumbnail_action(self, action: str, pages_arg: object) -> None:
+        from app.rot_debug import rdbg
+        rdbg('EDITOR thumbnail action', f"action={action} arg={pages_arg}", stack=(action.startswith('rotate')))
         if action == "fit_sidebar_width":
             if isinstance(pages_arg, (int, float)):
                 self._set_sidebar_width(int(pages_arg))

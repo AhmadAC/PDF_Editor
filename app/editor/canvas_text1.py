@@ -727,6 +727,8 @@ class CanvasInlineTextManager:
     def commit(self):
         if self.mode is None or not self.edit.isVisible():
             return
+        from app.rot_debug import rdbg, describe_editor_canvas
+        rdbg('text COMMIT start', f"mode={self.mode} page={self.page_idx} text={self.edit.toPlainText()[:40]!r} {describe_editor_canvas(self.canvas)}", stack=True)
         new_text = self.edit.toPlainText()
         mode = self.mode
         page_idx = self.page_idx

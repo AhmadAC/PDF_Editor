@@ -4,8 +4,6 @@
 from __future__ import annotations
 
 import contextlib
-import os
-import re
 from typing import TYPE_CHECKING, Any
 
 import fitz
@@ -21,49 +19,37 @@ if TYPE_CHECKING:
 
 
 def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, float, float], opacity: float) -> None:
-    """Draw a rectangular highlight on the page with sharp 90-degree rectangle corners instead of rounded ends."""
-    mat = fitz.Matrix(page.derotation_matrix)
+    """Add an exact, sharp-cornered rectangular highlight covering only vis_r (visual coords)."""
+    import re as _re
+    import fitz as _fitz
 
-    ul = fitz.Point(float(vis_r.x0), float(vis_r.y0)) * mat
-    ur = fitz.Point(float(vis_r.x1), float(vis_r.y0)) * mat
-    ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
-    lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
+    r = (_fitz.Rect(vis_r) * _fitz.Matrix(page.derotation_matrix)).normalize()
+    r = r & page.mediabox
+    if r.is_empty or r.width <= 0 or r.height <= 0:
+        return
+    col = tuple(float(x) for x in color[:3])
 
-    quad = fitz.Quad(ul, ur, ll, lr)
-    unrot_rect = quad.rect.normalize()
+    annot = page.add_rect_annot(r)
+    annot.set_colors(stroke=col, fill=col)
+    annot.set_border(width=0)
+    annot.set_opacity(float(opacity))
+    annot.update()
 
-    annot = page.add_highlight_annot(quad)
-    annot.set_colors(stroke=color)
-    annot.update(opacity=opacity)
-
+    # MuPDF may pad the annotation rect/BBox; pin both to exactly r and redraw the fill
+    # as a plain rectangle so nothing outside the dragged area is painted.
     try:
         doc = page.parent
-        annot.set_rect(unrot_rect)
-        ap_res = doc.xref_get_key(annot.xref, "AP/N")
-        if ap_res and ap_res[0] == "xref":
-            ap_xref = int(ap_res[1].split()[0])
-            doc.xref_set_key(
-                ap_xref,
-                "BBox",
-                f"[{unrot_rect.x0:.4f} {unrot_rect.y0:.4f} {unrot_rect.x1:.4f} {unrot_rect.y1:.4f}]",
-            )
-            orig_stream = doc.xref_stream(ap_xref).decode("latin-1", errors="ignore")
-            m_head = re.match(r"^(.*?\b(?:rg|g|k)\b)", orig_stream, re.DOTALL)
-            if m_head:
-                header = m_head.group(1)
-            else:
-                r, g, b = float(color[0]), float(color[1]), float(color[2])
-                header = f"/H gs\n{r:.4f} {g:.4f} {b:.4f} rg"
-
-            rect_stream = (
-                f"{header}\n"
-                f"{ul.x:.4f} {ul.y:.4f} m\n"
-                f"{ur.x:.4f} {ur.y:.4f} l\n"
-                f"{lr.x:.4f} {lr.y:.4f} l\n"
-                f"{ll.x:.4f} {ll.y:.4f} l\n"
-                f"f\n"
-            ).encode("latin-1")
-            doc.update_stream(ap_xref, rect_stream)
+        doc.xref_set_key(annot.xref, "RD", "null")
+        annot.set_rect(r)
+        kind, val = doc.xref_get_key(annot.xref, "AP/N")
+        if kind == "xref":
+            ap = int(val.split()[0])
+            doc.xref_set_key(ap, "Matrix", "[1 0 0 1 0 0]")
+            doc.xref_set_key(ap, "BBox", f"[{r.x0:.4f} {r.y0:.4f} {r.x1:.4f} {r.y1:.4f}]")
+            old = doc.xref_stream(ap).decode("latin-1", errors="ignore")
+            m = _re.match(r"^(.*?\b(?:rg|g|k)\b)", old, _re.DOTALL)
+            head = m.group(1) if m else f"{col[0]:.4f} {col[1]:.4f} {col[2]:.4f} rg"
+            doc.update_stream(ap, f"{head}\n{r.x0:.4f} {r.y0:.4f} {r.width:.4f} {r.height:.4f} re\nf\n".encode("latin-1"))
     except Exception:
         pass
 
@@ -131,6 +117,8 @@ class CanvasGestureRouter:
         pos = e.position().toPoint()
         page_idx = c.page_at_y(pos.y())
         c._active_page_idx = page_idx
+        from app.rot_debug import rdbg, doc_rotations
+        rdbg('VIEWER PRESS', f"btn={e.button()} pos=({pos.x()},{pos.y()}) page={page_idx} zoom={c._zoom:.3f} user_rotations={c._page_rotations} {doc_rotations(c._doc)}")
 
         # 1. Placing Signature from cursor
         if c._placing_signature:
