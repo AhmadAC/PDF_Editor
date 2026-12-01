@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QApplication, QSizePolicy, QWidget
 
 from app.constants import BG_INNER, _LN
 from app.editor.dialogs import _SignatureDialog, load_signature_pixmap
+from app.highlight_colors import COLOR_SHORTCUTS
 from app.i18n import _CONFIG_PATH, _update_config, get_highlight_opacity
 from app.viewer.canvas_interaction import CanvasInteractionHandler
 from app.viewer.canvas_painter import CanvasPainter
@@ -103,7 +104,6 @@ class _SelectCanvas(QWidget):
         self._rect_hi_opacity: float = get_highlight_opacity()
         self._rect_hi_drag_start: QPoint | None = None
         self._rect_hi_drag_cur: QPoint | None = None
-        self._last_hi_paint_dbg: tuple[QPoint, QPoint] | None = None
         self._suppress_next_context_menu: bool = False
 
         self._placing_signature: bool = False
@@ -195,8 +195,33 @@ class _SelectCanvas(QWidget):
             self.setCursor(Qt.CursorShape.IBeamCursor)
             self._rect_hi_drag_start = None
             self._rect_hi_drag_cur = None
-            self._last_hi_paint_dbg = None
         self.update()
+
+    def apply_highlight_color_shortcut(self, digit: int) -> bool:
+        """Ctrl+1..0 while the rectangle highlighter is active: change its color. Returns True if handled."""
+        if not self._rect_hi_mode:
+            return False
+        entry = COLOR_SHORTCUTS.get(digit)
+        if entry is None:
+            return False
+        color_name, col = entry
+        self.set_rect_highlight_mode(True, col)
+
+        # Keep the right-click "Highlight and Pen Color" selection in step (used by Highlight Text etc.).
+        mb = getattr(getattr(self, "_interaction", None), "menu_builder", None)
+        if mb is not None:
+            mb._current_hi_color = col
+
+        win: Any = self.window()
+        msg = f"Highlight color set to {color_name}"
+        set_color_status = getattr(win, "_set_color_status", None)
+        if callable(set_color_status):
+            set_color_status(msg, col)
+        else:
+            set_status = getattr(win, "_set_status", None)
+            if callable(set_status):
+                set_status(msg)
+        return True
 
     def set_highlight_opacity(self, opacity: float) -> None:
         self._rect_hi_opacity = max(0.05, min(1.0, float(opacity)))

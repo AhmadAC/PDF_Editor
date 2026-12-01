@@ -568,6 +568,17 @@ class MainWindow(_WindowTabsMixin, _WindowPipelineMixin, _WindowActionsMixin, QM
             if callable(apply_fn) and apply_fn(digit):
                 return
 
+        # Viewer: while the rectangle highlighter is active, Ctrl+1..0 recolor it
+        # (instead of switching tools / resetting zoom).
+        viewer_canvas = getattr(self._viewer, "_canvas", None) if getattr(self, "_viewer", None) else None
+        if (
+            viewer_canvas is not None
+            and viewer_canvas.isVisible()
+            and getattr(viewer_canvas, "_rect_hi_mode", False)
+            and viewer_canvas.apply_highlight_color_shortcut(digit)
+        ):
+            return
+
         if digit == 0:
             self._zoom_reset_current()
         else:

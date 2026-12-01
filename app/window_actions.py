@@ -473,6 +473,64 @@ class WindowActionsMixin(WindowRecentMenuMixin, WindowNavPageMixin, WindowToolsR
     def _set_status(self, msg: str):
         self._sb.showMessage(msg)
 
+    def _set_color_status(self, msg: str, rgb) -> None:
+        """Status message with a swatch of the actual color.
+
+        QStatusBar.showMessage only draws plain text, so the message is shown through a small widget
+        (swatch + text). Qt hides such widgets whenever a normal message is shown, so the next
+        _set_status() call replaces it as usual.
+        """
+        try:
+            r, g, b = (max(0, min(255, int(float(x) * 255))) for x in tuple(rgb)[:3])
+        except Exception:
+            self._set_status(msg)
+            return
+
+        sb = self._sb
+        box = getattr(self, "_sb_color_box", None)
+        if box is None or not isValid(box):
+            box = QWidget()
+            box.setObjectName("sb_color_box")
+            box.setStyleSheet("#sb_color_box { background: transparent; }")
+            lay = QHBoxLayout(box)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(8)
+            swatch = QLabel()
+            swatch.setFixedSize(18, 12)
+            text = QLabel()
+            lay.addWidget(swatch)
+            lay.addWidget(text)
+            sb.addWidget(box)
+            self._sb_color_box = box
+            self._sb_color_swatch = swatch
+            self._sb_color_text = text
+            self._sb_color_busy = False
+
+            def _on_message_changed(shown: str) -> None:
+                # The status bar re-shows its widgets when a message is cleared; don't let a stale
+                # color message reappear.
+                if not shown and not self._sb_color_busy and isValid(box):
+                    box.hide()
+
+            sb.messageChanged.connect(_on_message_changed)
+
+        dark = getattr(self, "_dark_mode", True)
+        self._sb_color_swatch.setStyleSheet(
+            f"background: rgb({r},{g},{b}); border: 1px solid #8A8A8A; border-radius: 3px;"
+        )
+        self._sb_color_text.setStyleSheet(
+            f"background: transparent; border: none; padding: 0; font-size: 9.5pt; "
+            f"color: {TEXT_SEC if dark else _LQ};"
+        )
+        self._sb_color_text.setText(msg)
+
+        self._sb_color_busy = True
+        try:
+            sb.clearMessage()
+        finally:
+            self._sb_color_busy = False
+        box.show()
+
     def dragEnterEvent(self, e):
         if not e.mimeData().hasUrls():
             return

@@ -37,6 +37,16 @@ class CanvasKeystrokeHandler:
                 win._handle_global_reset()
                 return True
 
+        # 1b. Ctrl+1..0 recolor the rectangle highlighter while it is active
+        if (
+            (modifiers & Qt.KeyboardModifier.ControlModifier)
+            and not (modifiers & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier | Qt.KeyboardModifier.ShiftModifier))
+            and Qt.Key.Key_0 <= key <= Qt.Key.Key_9
+            and getattr(c, "_rect_hi_mode", False)
+        ):
+            if c.apply_highlight_color_shortcut(key - Qt.Key.Key_0):
+                return True
+
         # 2. Zoom shortcuts
         if modifiers & Qt.KeyboardModifier.ControlModifier:
             if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):

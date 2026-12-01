@@ -23,6 +23,7 @@ from app.editor.tab_constants import (
     _MODE_SIGNATURE,
     _MODE_TEXT,
 )
+from app.highlight_colors import COLOR_SHORTCUTS
 from app.i18n import get_highlight_opacity, set_highlight_opacity, t
 from app.utils import svg_for_name
 
@@ -38,18 +39,7 @@ if TYPE_CHECKING:
 else:
     _Base = object
 
-_COLOR_SHORTCUTS: dict[int, tuple[str, tuple[float, float, float]]] = {
-    1: ("Green",  (0.06, 0.72, 0.50)),
-    2: ("Red",    (0.94, 0.27, 0.27)),
-    3: ("Yellow", (0.95, 0.77, 0.06)),
-    4: ("Pink",   (0.95, 0.45, 0.71)),
-    5: ("Blue",   (0.15, 0.45, 0.96)),
-    6: ("Orange", (0.97, 0.45, 0.09)),
-    7: ("Purple", (0.55, 0.36, 0.96)),
-    8: ("Cyan",   (0.02, 0.71, 0.83)),
-    9: ("Grey",   (0.42, 0.45, 0.50)),
-    0: ("Black",  (0.00, 0.00, 0.00)),
-}
+_COLOR_SHORTCUTS = COLOR_SHORTCUTS
 
 
 class TabModesActionsMixin(_Base):
@@ -158,8 +148,12 @@ class TabModesActionsMixin(_Base):
                 self._text_color.set_color(col)
                 self._text_color.blockSignals(False)
                 self._save_text_settings()
-            self._status(f"Text color: {color_name}")
+            self._show_color_status(f"Text color: {color_name}", col)
             return True
+
+        # 1b. Highlight Text / Highlight Rectangle active -> change the highlighter color
+        if self._mode_idx in (_MODE_HIGHLIGHT, _MODE_HIGHLIGHT_RECT) and getattr(c, "_highlight_mode", False):
+            return self._apply_highlighter_color(color_name, col)
 
         # 2. A canvas overlay is currently selected -> update its color immediately
         sel_idx = getattr(c, "_selected_overlay_idx", -1)
@@ -189,7 +183,7 @@ class TabModesActionsMixin(_Base):
                     c.refresh_pages({ov.get("page", 0)})
                 c.overlay_changed.emit()
                 c.update()
-                self._status(f"Changed selected object color to {color_name}")
+                self._show_color_status(f"Changed selected object color to {color_name}", col)
                 return True
 
         # 3. No text box selected -> update ALL user text boxes immediately + active text color
@@ -225,7 +219,7 @@ class TabModesActionsMixin(_Base):
             c.update()
             if hasattr(self, "_sync_thumbnails"):
                 self._sync_thumbnails(affected_pages)
-            self._status(f"Changed all text ({len(targets)}) to {color_name}")
+            self._show_color_status(f"Changed all text ({len(targets)}) to {color_name}", col)
             return True
 
         if digit == 0 and self._mode_idx != _MODE_TEXT:
@@ -236,8 +230,51 @@ class TabModesActionsMixin(_Base):
             self._text_color.set_color(col)
             self._text_color.blockSignals(False)
             self._save_text_settings()
-        self._status(f"Text color set to {color_name}")
+        self._show_color_status(f"Text color set to {color_name}", col)
         return True
+
+    def _apply_highlighter_color(self, color_name: str, col: tuple[float, float, float]) -> bool:
+        """Ctrl+1..0 while Highlight Text / Highlight Rectangle is active: recolor the highlighter."""
+        c = self._canvas
+        # Both highlighters share the color. Block signals: a picker's color_changed handler would
+        # call set_highlight_mode(<this picker's mode>), which turns the active highlighter off
+        # when the *other* picker is the one being updated.
+        for btn_name in ("_hi_color", "_hi_rect_color"):
+            btn = getattr(self, btn_name, None)
+            if btn is not None:
+                btn.blockSignals(True)
+                btn.set_color(col)
+                btn.blockSignals(False)
+        shape = (
+            Qt.CursorShape.IBeamCursor if self._mode_idx == _MODE_HIGHLIGHT else Qt.CursorShape.CrossCursor
+        )
+        c.set_highlight_mode(
+            True,
+            color=col,
+            cursor_shape=shape,
+            opacity=getattr(c, "_highlight_opacity", get_highlight_opacity()),
+        )
+        c.update()
+
+        # Keep the viewer's right-click "Highlight and Pen Color" in step with the new color.
+        win = self.window() if hasattr(self, "window") else None
+        for v in getattr(win, "_viewers", []) or []:
+            inter = getattr(getattr(v, "_canvas", None), "_interaction", None)
+            mb = getattr(inter, "menu_builder", None)
+            if mb is not None:
+                mb._current_hi_color = col
+
+        self._show_color_status(f"Highlight color set to {color_name}", col)
+        return True
+
+    def _show_color_status(self, msg: str, col: tuple[float, float, float]) -> None:
+        """Status-bar message with a swatch of the actual color (plain text if unsupported)."""
+        win = self.window() if hasattr(self, "window") else None
+        fn = getattr(win, "_set_color_status", None)
+        if callable(fn):
+            fn(msg, col)
+        else:
+            self._status(msg)
 
     def _set_mode_by_idx(self, idx: int):
         if 0 <= idx < len(self._mode_btns):
