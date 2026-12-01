@@ -18,26 +18,25 @@ if TYPE_CHECKING:
     from app.viewer.canvas_selection_engine import CanvasSelectionEngine
 
 
-def _map_visual_to_page_rect(page: fitz.Page, vis_r: fitz.Rect) -> fitz.Rect:
-    """Map a rectangle from rotated visual display space (0,0 to page.rect.width,height)
-    to the native PDF page stream coordinates, taking into account CropBox and rotation."""
-    cb = page.cropbox
-    rot = page.rotation % 360
+def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, float, float], opacity: float) -> None:
+    """Draw a highlight on the page using unrotated coordinates derived from fitz.Matrix(page.derotation_matrix)."""
+    mat = fitz.Matrix(page.derotation_matrix)
 
-    if rot == 90:
-        p1 = fitz.Point(cb.x0 + vis_r.y0, cb.y1 - vis_r.x1)
-        p2 = fitz.Point(cb.x0 + vis_r.y1, cb.y1 - vis_r.x0)
-    elif rot == 180:
-        p1 = fitz.Point(cb.x1 - vis_r.x1, cb.y0 + vis_r.y0)
-        p2 = fitz.Point(cb.x1 - vis_r.x0, cb.y0 + vis_r.y1)
-    elif rot == 270:
-        p1 = fitz.Point(cb.x1 - vis_r.y1, cb.y0 + vis_r.x0)
-        p2 = fitz.Point(cb.x1 - vis_r.y0, cb.y0 + vis_r.x1)
-    else:
-        p1 = fitz.Point(cb.x0 + vis_r.x0, cb.y1 - vis_r.y1)
-        p2 = fitz.Point(cb.x0 + vis_r.x1, cb.y1 - vis_r.y0)
+    ul = fitz.Point(float(vis_r.x0), float(vis_r.y0)) * mat
+    ur = fitz.Point(float(vis_r.x1), float(vis_r.y0)) * mat
+    ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
+    lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
 
-    return fitz.Rect(p1, p2).normalize()
+    shape = page.new_shape()
+    quad = fitz.Quad(ul, ur, ll, lr)
+    shape.draw_quad(quad)
+    shape.finish(
+        color=None,
+        fill=color,
+        fill_opacity=opacity,
+        stroke_opacity=0.0,
+    )
+    shape.commit(overlay=True)
 
 
 class CanvasGestureRouter:
@@ -396,17 +395,11 @@ class CanvasGestureRouter:
                                     page.set_rotation((orig_rot + user_rot) % 360)
 
                                 vis_r = fitz.Rect(rx0, ry0, rx1, ry1)
-                                page_rect = _map_visual_to_page_rect(page, vis_r)
-
-                                shape = page.new_shape()
-                                shape.draw_rect(page_rect)
-                                shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
-                                shape.commit(overlay=True)
+                                _draw_highlight_quad(page, vis_r, col, hi_opacity)
 
                                 print(
                                     f"[DEBUG HighlightRect:Viewer] COMMIT page_idx={p_idx} src_page={src_idx} "
-                                    f"vis_r={vis_r} -> page_rect={page_rect} "
-                                    f"page_rot={page.rotation} cropbox={page.cropbox} color={col} opacity={hi_opacity}",
+                                    f"vis_r={vis_r} page_rot={page.rotation} color={col} opacity={hi_opacity}",
                                     flush=True,
                                 )
                             finally:

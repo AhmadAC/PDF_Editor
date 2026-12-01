@@ -1,12 +1,15 @@
 # app/editor/apply_edits.py
 """PDF_Editor – Two-phase edit-application dispatcher supporting multi-line & multi-color text runs, grouped objects, z-order, opacity, rotation, flip, and batched surgical image/drawing removal."""
 
+from __future__ import annotations
+
 import contextlib
 import io
 import os
 import re
 import logging
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from app.editor.text_reinsert import (
     _build_embed_archive,
@@ -16,6 +19,9 @@ from app.editor.text_reinsert import (
     _text_edit_size,
 )
 from app.utils import find_system_font_file
+
+if TYPE_CHECKING:
+    import fitz
 
 _log = logging.getLogger(__name__)
 
@@ -28,26 +34,27 @@ class ApplyResult:
     embedded_font: bool = False
 
 
-def _map_visual_to_page_rect(page: fitz.Page, vis_r: fitz.Rect) -> fitz.Rect:
-    """Map a rectangle from visual display space (relative to page.rect, top-left at (0,0))
-    to the native PDF page stream coordinates, taking into account CropBox and rotation."""
-    cb = page.cropbox
-    rot = page.rotation % 360
+def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, float, float], opacity: float) -> None:
+    """Draw a highlight on the page using individual Point * derotation_matrix transformations (identical to text placement)."""
+    import fitz
 
-    if rot == 90:
-        p1 = fitz.Point(cb.x0 + vis_r.y0, cb.y1 - vis_r.x1)
-        p2 = fitz.Point(cb.x0 + vis_r.y1, cb.y1 - vis_r.x0)
-    elif rot == 180:
-        p1 = fitz.Point(cb.x1 - vis_r.x1, cb.y0 + vis_r.y0)
-        p2 = fitz.Point(cb.x1 - vis_r.x0, cb.y0 + vis_r.y1)
-    elif rot == 270:
-        p1 = fitz.Point(cb.x1 - vis_r.y1, cb.y0 + vis_r.x0)
-        p2 = fitz.Point(cb.x1 - vis_r.y0, cb.y0 + vis_r.x1)
-    else:
-        p1 = fitz.Point(cb.x0 + vis_r.x0, cb.y1 - vis_r.y1)
-        p2 = fitz.Point(cb.x0 + vis_r.x1, cb.y1 - vis_r.y0)
+    mat = fitz.Matrix(page.derotation_matrix)
 
-    return fitz.Rect(p1, p2).normalize()
+    ul = fitz.Point(float(vis_r.x0), float(vis_r.y0)) * mat
+    ur = fitz.Point(float(vis_r.x1), float(vis_r.y0)) * mat
+    ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
+    lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
+
+    shape = page.new_shape()
+    quad = fitz.Quad(ul, ur, ll, lr)
+    shape.draw_quad(quad)
+    shape.finish(
+        color=None,
+        fill=color,
+        fill_opacity=opacity,
+        stroke_opacity=0.0,
+    )
+    shape.commit(overlay=True)
 
 
 def _scale_drawing_pt(pt: tuple[float, float], orig_r, new_r) -> tuple[float, float]:
@@ -677,16 +684,7 @@ def apply_pending_edits(doc, pending, *, warn_fn=None) -> ApplyResult:
             target_rects = [fitz.Rect(r) for r in rects] if rects else ([fitz.Rect(e["rect"])] if "rect" in e else [])
             fill_alpha = max(0.02, min(1.0, op))
             for r_item in target_rects:
-                draw_r = _map_visual_to_page_rect(pg, fitz.Rect(r_item))
-                shape = pg.new_shape()
-                shape.draw_rect(draw_r)
-                shape.finish(
-                    color=None,
-                    fill=col,
-                    fill_opacity=fill_alpha,
-                    stroke_opacity=0.0,
-                )
-                shape.commit(overlay=True)
+                _draw_highlight_quad(pg, fitz.Rect(r_item), col, fill_alpha)
 
         elif etype == "note":
             pg.add_text_annot(e["point"], e["text"])

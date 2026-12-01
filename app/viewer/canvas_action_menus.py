@@ -56,25 +56,25 @@ PRESET_COLORS = [
 ]
 
 
-def _map_visual_to_page_rect(page: fitz.Page, vis_r: fitz.Rect) -> fitz.Rect:
-    """Map a rectangle from rotated visual display space to the native PDF page stream coordinates."""
-    cb = page.cropbox
-    rot = page.rotation % 360
+def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, float, float], opacity: float) -> None:
+    """Draw a highlight on the page using individual Point * derotation_matrix transformations (identical to text placement)."""
+    mat = fitz.Matrix(page.derotation_matrix)
 
-    if rot == 90:
-        p1 = fitz.Point(cb.x0 + vis_r.y0, cb.y1 - vis_r.x1)
-        p2 = fitz.Point(cb.x0 + vis_r.y1, cb.y1 - vis_r.x0)
-    elif rot == 180:
-        p1 = fitz.Point(cb.x1 - vis_r.x1, cb.y0 + vis_r.y0)
-        p2 = fitz.Point(cb.x1 - vis_r.x0, cb.y0 + vis_r.y1)
-    elif rot == 270:
-        p1 = fitz.Point(cb.x1 - vis_r.y1, cb.y0 + vis_r.x0)
-        p2 = fitz.Point(cb.x1 - vis_r.y0, cb.y0 + vis_r.x1)
-    else:
-        p1 = fitz.Point(cb.x0 + vis_r.x0, cb.y1 - vis_r.y1)
-        p2 = fitz.Point(cb.x0 + vis_r.x1, cb.y1 - vis_r.y0)
+    ul = fitz.Point(float(vis_r.x0), float(vis_r.y0)) * mat
+    ur = fitz.Point(float(vis_r.x1), float(vis_r.y0)) * mat
+    ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
+    lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
 
-    return fitz.Rect(p1, p2).normalize()
+    shape = page.new_shape()
+    quad = fitz.Quad(ul, ur, ll, lr)
+    shape.draw_quad(quad)
+    shape.finish(
+        color=None,
+        fill=color,
+        fill_opacity=opacity,
+        stroke_opacity=0.0,
+    )
+    shape.commit(overlay=True)
 
 
 def make_circular_color_icon(color_hex: str, size: int = 16) -> QIcon:
@@ -274,12 +274,24 @@ class CanvasActionMenuBuilder:
             for src_idx, r_list in page_rects.items():
                 if 0 <= src_idx < doc.page_count:
                     page = doc[src_idx]
-                    for r in r_list:
-                        draw_r = _map_visual_to_page_rect(page, r)
-                        shape = page.new_shape()
-                        shape.draw_rect(draw_r)
-                        shape.finish(color=None, fill=col, fill_opacity=hi_opacity, stroke_opacity=0.0)
-                        shape.commit(overlay=True)
+                    crop = c._page_crops.get(src_idx)
+                    user_rot = c._page_rotations.get(src_idx, 0) % 360
+                    orig_crop = page.cropbox
+                    orig_rot = page.rotation
+                    try:
+                        if crop:
+                            cr = fitz.Rect(crop) & page.mediabox
+                            if not cr.is_empty and cr.width >= 10 and cr.height >= 10:
+                                page.set_cropbox(cr)
+                        if user_rot:
+                            page.set_rotation((orig_rot + user_rot) % 360)
+                        for r in r_list:
+                            _draw_highlight_quad(page, r, col, hi_opacity)
+                    finally:
+                        if user_rot:
+                            page.set_rotation(orig_rot)
+                        if crop:
+                            page.set_cropbox(orig_crop)
 
             parent = c.parentWidget()
             while parent and not hasattr(parent, "_save_and_reload"):
