@@ -45,16 +45,11 @@ def _draw_highlight_quad(page: fitz.Page, vis_r: fitz.Rect, color: tuple[float, 
     ll = fitz.Point(float(vis_r.x0), float(vis_r.y1)) * mat
     lr = fitz.Point(float(vis_r.x1), float(vis_r.y1)) * mat
 
-    shape = page.new_shape()
-    quad = fitz.Quad(ul, ur, ll, lr)
-    shape.draw_quad(quad)
-    shape.finish(
-        color=None,
-        fill=color,
-        fill_opacity=opacity,
-        stroke_opacity=0.0,
-    )
-    shape.commit(overlay=True)
+    # Use a real annotation: it is positioned in page space, so a leftover transform
+    # in the page's own content stream cannot shift or hide it (drawn shapes can be).
+    annot = page.add_highlight_annot(fitz.Quad(ul, ur, ll, lr))
+    annot.set_colors(stroke=color)
+    annot.update(opacity=opacity)
 
 
 def _scale_drawing_pt(pt: tuple[float, float], orig_r, new_r) -> tuple[float, float]:
